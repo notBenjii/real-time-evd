@@ -82,12 +82,19 @@ def draw_explain_legend(frame: np.ndarray, cfg: dict[str, Any]) -> None:
         cv2.putText(frame, text, (x0 + 22, y + 14), FONT, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
 
 
-def draw_vehicles(frame: np.ndarray, vehicles: list[EmergencyVehicle], cfg: dict[str, Any]) -> None:
-    """Alarmy: pojazd (gruba czerwona ramka) + kogut."""
+VLM_LABEL = {True: " VLM:tak", False: " VLM:nie", None: ""}
+
+
+def draw_vehicles(frame: np.ndarray, vehicles: list[EmergencyVehicle], cfg: dict[str, Any],
+                  retracted: list[EmergencyVehicle] | None = None) -> None:
+    """Alarmy: pojazd (gruba czerwona ramka) + kogut; wycofane przez VLM – cienka szara ramka."""
     for v in vehicles:
-        rect(frame, v.box, tuple(cfg["colors"]["alarm"]), 3, f"EMERGENCY {v.confidence:.2f}")
+        rect(frame, v.box, tuple(cfg["colors"]["alarm"]), 3,
+             f"EMERGENCY {v.confidence:.2f}{VLM_LABEL[v.vlm_verdict]}")
         if v.lightbar_box is not None:
             rect(frame, v.lightbar_box, tuple(cfg["colors"]["lightbar"]), 2)
+    for v in retracted or []:
+        rect(frame, v.box, tuple(cfg["colors"]["suppress"]), 1, "wycofany przez VLM")
 
 
 def draw_mask(frame: np.ndarray, mask: Any, color: tuple) -> None:
@@ -131,7 +138,7 @@ def annotate(frame: np.ndarray, result: FrameResult, decisions: list[Decision],
         draw_explained(frame, decisions, cfg)
     elif cfg["show_candidates"]:
         draw_candidates(frame, decisions, cfg)
-    draw_vehicles(frame, result.vehicles, cfg)
+    draw_vehicles(frame, result.vehicles, cfg, result.debug.get("vlm_retracted"))
     draw_status(frame, result, fps)
     if result.emergency_active and cfg["alarm_banner"]:
         draw_alarm_banner(frame)
