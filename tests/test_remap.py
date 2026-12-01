@@ -71,3 +71,8 @@ def test_project_class_map_is_consistent():
         targets = set(class_map["models"][cfg["model"]].values())
         assert set((cfg.get("map") or {}).values()) <= targets, name
         assert cfg["split"] in ("train", "test") and "roboflow" in cfg and "domain" in cfg, name
+
+
+def test_polygon_labels_become_boxes():
+    lines, _ = remap_lines(["0 0.1 0.2 0.5 0.2 0.5 0.6 0.1 0.6"], {0: 0})
+    assert lines == ["0 0.300000 0.400000 0.400000 0.400000"]

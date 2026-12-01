@@ -23,6 +23,7 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   `hard_negative_dashcam` (LED-y, migające sygnalizatory, OSD, wycieraczki) – osobny wiersz KPI.
   Podgląd maski statycznej we frontendzie (`static_mask.png` w katalogu przebiegu).
 
+- ✅ Część A (Pre-AI) wpięta przez adapter `src/interface/pre_ai_source.py` (domyślne źródło)
 - ✅ Tryby `run_video.py --mode benchmark|live|replay` (+ `--pace realtime|max`), duży znacznik EMERGENCY
 
 ## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)

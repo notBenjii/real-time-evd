@@ -104,6 +104,16 @@ klatka -> BeaconSource (część A) -> tracker IoU -> klasyfikator cech: NO / UN
        -> histereza per track (on_delay_s / off_delay_s) -> grupowanie świateł w pojazdy -> JSONL
 ```
 
+## Część A (Pre-AI) w pipeline
+
+Moduł części A (`src/beacon_a/`, `PreAIPipeline`) jest wpięty przez adapter
+`src/interface/pre_ai_source.py` (`PreAIBeaconSource`) – **domyślne źródło kandydatów**
+(`config.yaml` → `beacon.source`). Adapter woła Pre-AI dla każdej klatki z naszej pętli
+(jedno dekodowanie, bez kopii klatki) i zamienia jego tory świateł na `BeaconCandidate`.
+Ustawienia: `config.yaml` → `beacon_a` (próg pewności klatki, odbicia, nadpisania `PreAIConfig`).
+Atrapa do testów: `--set beacon.source=src.interface.mock_beacon:MockBeaconSource`
+(we frontendzie: przełącznik w panelu bocznym). Sam Pre-AI: `python -m src.beacon_a.run_standalone <film>`.
+
 ## Jak wywołać nas z pętli części A
 
 Część A prowadzi pętlę i woła nas na **każdej** klatce, także z pustą listą kandydatów.

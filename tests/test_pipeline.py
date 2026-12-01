@@ -4,10 +4,11 @@ import json
 import pytest
 
 from scripts.make_synthetic_video import make_synthetic_video
-from src.config import load_config, resolve_path
+from src.config import load_config, merge_overrides, resolve_path
 from src.pipeline.run_video import process_video
 
-CFG = load_config()
+# Test naszej kaskady i pętli – na atrapie części A (przewidywalne zachowanie).
+CFG = merge_overrides(load_config(), {"beacon.source": "src.interface.mock_beacon:MockBeaconSource"})
 pytestmark = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(),
                                 reason="brak modelu – uruchom python -m src.train.export")
 

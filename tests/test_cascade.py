@@ -139,3 +139,13 @@ def test_led_filter_skipped_when_lightbar_near():
     lightbar = VehicleDetection(Box(295, 98, 325, 110), "lightbar", 0.8)
     overrides = {"classes.roles.lightbar": ["lightbar"]}
     assert run([cand(0.9, flicker_score=0.1)], [VEHICLE, lightbar], **overrides)[0][0].alarm
+
+
+@pytest.mark.parametrize("light_mode,expected", [("night", True), ("dusk", False), ("day", False), (None, True)])
+def test_fallback_only_at_night(light_mode, expected):
+    extra = {"light_mode": light_mode} if light_mode else {}
+    d = run([cand(0.9, extra=extra)], [])[0][0]                         # YES bez pojazdu
+    assert d.alarm is expected and d.vehicle_detected is False
+    if not expected:
+        assert d.reason == "brak pojazdu (fallback niedozwolony)"
+    assert run([cand(0.9, extra=extra)], [VEHICLE])[0][0].alarm          # z pojazdem zawsze alarm

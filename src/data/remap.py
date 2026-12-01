@@ -59,8 +59,18 @@ def build_id_map(source_names: dict[int, str], source_cfg: dict[str, Any],
     return {sid: (target_ids[mapping[name]] if name in mapping else None) for sid, name in source_names.items()}
 
 
+def polygon_to_box(coords: list[str]) -> list[str]:
+    """Wielokąt (segmentacja: x1 y1 x2 y2 ...) -> prostokąt YOLO (cx cy w h), wszystko znormalizowane."""
+    xs, ys = [float(v) for v in coords[0::2]], [float(v) for v in coords[1::2]]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    return [f"{(x0 + x1) / 2:.6f}", f"{(y0 + y1) / 2:.6f}", f"{x1 - x0:.6f}", f"{y1 - y0:.6f}"]
+
+
 def remap_lines(lines: list[str], id_map: dict[int, int | None]) -> tuple[list[str], Counter]:
-    """Przemapowuje linie pliku etykiet YOLO; zwraca nowe linie i licznik (zachowane/usunięte)."""
+    """Przemapowuje linie pliku etykiet YOLO; zwraca nowe linie i licznik (zachowane/usunięte).
+
+    Niektóre zbiory mieszają ramki z wielokątami – wielokąty zamieniamy na ramki (model detekcji).
+    """
     result, stats = [], Counter()
     for line in lines:
         parts = line.split()
@@ -70,7 +80,8 @@ def remap_lines(lines: list[str], id_map: dict[int, int | None]) -> tuple[list[s
         if new_id is None:
             stats[f"usunięte_{int(parts[0])}"] += 1
             continue
-        result.append(" ".join([str(new_id), *parts[1:]]))
+        coords = parts[1:] if len(parts) == 5 else polygon_to_box(parts[1:])
+        result.append(" ".join([str(new_id), *coords]))
         stats[f"klasa_{new_id}"] += 1
     return result, stats
 
@@ -105,7 +116,10 @@ def remap_dataset(dataset_dir: Path, source: str, out_dir: Path, class_map: dict
         return Counter()
     names, targets = read_source_names(dataset_dir), target_classes(class_map, cfg)
     id_map, total = build_id_map(names, cfg, targets), Counter()
+    subsets = cfg.get("use_subsets")
     for label_file in sorted(dataset_dir.glob("*/labels/*.txt")):
+        if subsets and label_file.parent.parent.name not in subsets:
+            continue
         lines, stats = remap_lines(label_file.read_text().splitlines(), id_map)
         image = image_for(label_file)
         if image is None or not keep_image(lines, cfg, targets):
@@ -156,10 +170,11 @@ def main() -> None:
     parser.add_argument("--source", help="nazwa źródła z data/class_map.yaml (domyślnie wszystkie pobrane)")
     args = parser.parse_args()
     class_map = load_class_map()
-    sources = [args.source] if args.source else [s for s in class_map["sources"]
-                                                   if (resolve_path(RAW_DIR) / s).exists()]
+    sources = [args.source] if args.source else [
+        s for s, c in class_map["sources"].items() if (resolve_path(RAW_DIR) / c.get("raw_from", s)).exists()]
     for source in sources:
-        remap_dataset(resolve_path(RAW_DIR) / source, source, resolve_path(REMAPPED_DIR) / source, class_map)
+        raw = class_map["sources"][source].get("raw_from", source)   # wspólne pobranie kilku źródeł
+        remap_dataset(resolve_path(RAW_DIR) / raw, source, resolve_path(REMAPPED_DIR) / source, class_map)
 
 
 if __name__ == "__main__":
