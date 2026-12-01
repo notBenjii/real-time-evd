@@ -6,7 +6,7 @@
 #   1. modele (gdy brak: scripts/get_models.sh – wymaga internetu)
 #   2. check_env.py                       3. runtime bez ultralytics/torch (offline)
 #   4. smoke test na każdym urządzeniu    5. sama sieć: CPU / GPU / NPU, FP16 vs INT8
-#   6. FPS całego pipeline'u w 1080p: presety cpu / demo / demo_x264 / demo_npu, z zapisem wideo i bez
+#   6. FPS całego pipeline'u w 1080p: presety cpu / demo / demo_x264 / demo_npu / demo_vlm, z wideo i bez
 #   7. oznaczone nagrania z videos/ (preset demo) -> KPI
 #
 # Użycie:  bash scripts/demo_check.sh                 # pełna próba (~10–20 min)
@@ -88,6 +88,7 @@ pipeline_fps() {  # presety x (z wideo / bez), przebiegi naprzemiennie
     --seconds "$SECONDS_1080" --labels "$OUT/labels"
   local presets="cpu demo demo_x264"
   devices | grep -q NPU && presets="$presets demo_npu"
+  [ -d models/vlm ] && presets="$presets demo_vlm"       # weryfikator VLM, gdy model pobrany
   for i in $(seq "$REPEATS"); do
     for preset in $presets; do
       for video in "" "--no-video"; do
