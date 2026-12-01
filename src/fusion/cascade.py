@@ -50,6 +50,9 @@ class CascadeContext:
     frame_h: int
     siren_heard: bool = False
     thresholds: Thresholds | None = None     # ustawiane przez run_cascade
+    frame_id: int = 0
+    lightbar_seen: dict[int, int] = field(default_factory=dict)   # track_id -> ostatnia klatka z kogutem
+    lightbar_hold_frames: int = 0            # tyle klatek potwierdzenie koguta „trzyma się” toru
 
 
 @dataclass
@@ -77,9 +80,13 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
 
     vehicle = find_vehicle(cand.box, detections or [], ctx.roles, cfg["match"])
     lightbar = find_lightbar(cand.box, detections or [], ctx.roles, cfg["match"])
+    if lightbar is not None and cand.track_id is not None:
+        ctx.lightbar_seen[cand.track_id] = ctx.frame_id
 
-    # --- Wymagany kogut (wariant zapasowy): plama musi leżeć na wykrytym kogucie. ---
-    if cfg["cascade"]["require_lightbar"] and lightbar is None:
+    # --- Wymagany kogut: plama musi leżeć na wykrytym kogucie – teraz albo niedawno na tym torze
+    #     (model koguta potwierdza go co kilka klatek: rozmycie, prześwietlenie, faza migania). ---
+    confirmed = lightbar is not None or remembered_lightbar(cand.track_id, ctx)
+    if cfg["cascade"]["require_lightbar"] and not confirmed:
         return Decision(cand, zone, score, alarm=False, reason="brak koguta (require_lightbar)")
 
     # --- Filtr LED/PWM: plama nisko na pojeździe / bardzo szybkie lub nieregularne miganie,
@@ -107,12 +114,18 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
         cand.box, cfg["cascade"]["fallback_box"], ctx.frame_w, ctx.frame_h)
 
     parts = ConfidenceParts(score, vehicle.confidence if vehicle else None,
-                            lightbar_found=lightbar is not None, siren_heard=ctx.siren_heard,
+                            lightbar_found=confirmed, siren_heard=ctx.siren_heard,
                             lightbar_score=lightbar.confidence if lightbar else None)
     return Decision(cand, zone, score, alarm=True, reason=f"{zone.value}: alarm",
                     vehicle_box=vehicle_box, vehicle_detected=vehicle is not None,
                     lightbar_box=lightbar.box if lightbar else cand.box,
                     confidence=compute_confidence(parts, cfg["confidence"]))
+
+
+def remembered_lightbar(track_id: int | None, ctx: CascadeContext) -> bool:
+    """Czy na tym torze model koguta potwierdził koguta w ostatnich `lightbar_hold_frames` klatkach?"""
+    seen = ctx.lightbar_seen.get(track_id) if track_id is not None else None
+    return seen is not None and ctx.frame_id - seen <= ctx.lightbar_hold_frames
 
 
 def fallback_allowed(cand: BeaconCandidate, params: dict[str, Any]) -> bool:
