@@ -76,6 +76,26 @@ Config z PR #16: `vehicle_model` = nasz `siren_vehicle`, `lightbar_model` włąc
 - Rozrzut pomiarów na tym laptopie jest duży (ten sam wariant: 68 vs 117 FPS w osobnych sesjach) –
   porównujemy tylko przebiegi naprzemienne w jednej sesji.
 
+## 5. Z zapisem wideo: koder QSV dzieli iGPU z sieciami (1080p, naprzemiennie)
+
+| preset | koder | FPS (runda 1 / 2) | wątek kodera [ms/kl.] |
+|---|---|---|---|
+| `cpu` | h264_qsv | 45.6 / 26.7* | 13.0 / 21.1 |
+| `demo` | h264_qsv | 27.2 / 25.6 | 21.2 / 22.2 |
+| `demo_x264` | libx264 | **44.6 / 39.5** | 12.3 / 13.9 |
+| `cpu` | libx264 | 35.5 / 29.2 | 15.3 / 16.7 |
+
+\* runda 2 – laptop już nagrzany, wszystkie warianty wolniejsze. Wcześniejsza seria x3:
+`cpu` 48 / 48 / 45, `demo` 41 / 40 / 33 (oba z QSV).
+
+- **Bez zapisu wideo** `demo` wygrywa (132 vs 105 FPS), **z zapisem** przegrywa: sprzętowy koder
+  Quick Sync i sieci na iGPU czekają na siebie (wątek kodera 12.5 -> 14–22 ms/klatkę).
+- Sieci na iGPU + koder programowy (`demo_x264`) albo sieci na CPU + QSV (`cpu`) – podobnie.
+  Laptop demo (Core Ultra 7 165U, 15 W) ma słabsze CPU niż 155H, więc libx264 może tam przegrać –
+  **wybór presetu na prezentację: z raportu `scripts/demo_check.sh` na tym laptopie**
+  (mierzy cpu / demo / demo_x264 / demo_npu, z wideo i bez).
+- Do sprawdzenia na laptopie: `demo_npu` (kogut na NPU) – iGPU wolne dla kodera.
+
 ## Wnioski
 
 1. **Konfiguracja na demo:** `detector.models.vehicle_model.device_full: GPU` (+ INT8 po

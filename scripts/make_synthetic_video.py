@@ -11,8 +11,12 @@ jasne. Tylko w nocy kaskada wolno szacuje ramkę pojazdu z koguta (`cascade.fall
 a „pojazd” z prostokątów nie jest dla YOLO pojazdem – więc to jedyny syntetyczny film, który
 daje alarm przy DOMYŚLNYM configu (smoke test: scripts/offline_smoke_test.sh).
 
+Rozmiar (--size 1920x1080): scena rysowana w 640x360 i skalowana – do pomiaru FPS w rozdzielczości
+prawdziwej kamery (scripts/demo_check.sh).
+
 Uruchom: python scripts/make_synthetic_video.py videos/synthetic.mp4
          python scripts/make_synthetic_video.py videos/synthetic_night.mp4 --night
+         python scripts/make_synthetic_video.py videos/synthetic_night_1080p.mp4 --night --size 1920x1080 --seconds 18
 """
 from __future__ import annotations
 
@@ -60,12 +64,14 @@ def draw_frame(t: float, beacon_start_s: float, beacon_end_s: float, night: bool
 
 
 def make_synthetic_video(path: Path, seconds: float = 6.0, fps: float = 30.0,
-                         beacon_start_s: float = 2.0, beacon_end_s: float = 5.0, night: bool = False) -> Path:
-    """Zapisuje film MP4 i zwraca jego ścieżkę."""
+                         beacon_start_s: float = 2.0, beacon_end_s: float = 5.0, night: bool = False,
+                         size: tuple[int, int] = (WIDTH, HEIGHT)) -> Path:
+    """Zapisuje film MP4 i zwraca jego ścieżkę. `size` != 640x360 -> klatki skalowane."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (WIDTH, HEIGHT))
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
     for i in range(int(seconds * fps)):
-        writer.write(draw_frame(i / fps, beacon_start_s, beacon_end_s, night))
+        frame = draw_frame(i / fps, beacon_start_s, beacon_end_s, night)
+        writer.write(frame if size == (WIDTH, HEIGHT) else cv2.resize(frame, size, interpolation=cv2.INTER_CUBIC))
     writer.release()
     log.info("Zapisano %s (%.1f s, kogut %.1f–%.1f s)", path, seconds, beacon_start_s, beacon_end_s)
     return path
@@ -79,7 +85,9 @@ if __name__ == "__main__":
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--labels", type=Path, default=Path("labels"), help="katalog etykiet")
     parser.add_argument("--night", action="store_true", help="ciemna scena (alarm przy domyślnym configu)")
+    parser.add_argument("--size", default=f"{WIDTH}x{HEIGHT}", help="rozdzielczość, np. 1920x1080")
     args = parser.parse_args()
-    make_synthetic_video(args.output, args.seconds, args.fps, night=args.night)
+    size = tuple(int(v) for v in args.size.lower().split("x"))
+    make_synthetic_video(args.output, args.seconds, args.fps, night=args.night, size=size)
     labels = VideoLabels(args.output.name, "positive", [Interval(2.0, 5.0)])   # jak domyślne beacon_*_s
     log.info("Etykiety: %s", save_labels(labels, args.labels / f"{args.output.stem}.json"))

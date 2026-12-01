@@ -547,6 +547,13 @@ presets:
   demo:                     # laptop Intel na prezentacji: sieci na iGPU, CPU dla części A i dekodowania
     detector.models.vehicle_model.device_full: GPU   # pełna klatka (async, liczy się w tle)
     detector.models.lightbar_model.device: GPU       # kogut na wycinkach
+  demo_x264:                # jak demo, ale wideo kodowane programowo (libx264): sprzętowy koder QSV dzieli
+    detector.models.vehicle_model.device_full: GPU   # iGPU z sieciami – na Core Ultra 7 155H z wideo
+    detector.models.lightbar_model.device: GPU       # demo+QSV ~40 FPS, demo+x264 ~40–45, cpu+QSV ~47
+    output.video_codecs: [libx264]                   # (docs/BENCHMARKS.md, sekcja 5); na 165U do zmierzenia
+  demo_npu:                 # jak demo, ale model kogutów na NPU (stały rozmiar wejścia 384 – NPU tego wymaga);
+    detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
+    detector.models.lightbar_model.device: NPU
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
 
 # --- Ścieżki --------------------------------------------------------------------
