@@ -117,3 +117,14 @@ def test_evaluate_dir_end_to_end(tmp_path):
     assert result["ttal_ms"] == [200.0] and (run / "eval.json").exists()
     table = format_table([result] + group_rows([result]))
     assert "RAZEM" in table and "640x360 10fps" in table
+
+
+def test_both_label_formats_readable_by_eval_and_frontend(tmp_path):
+    from src.eval import kpi
+    frontend = {"video": "a.mp4", "category": "positive", "first_flash_s": 2.1, "active_intervals": [[2.0, 5.0]]}
+    (tmp_path / "a.json").write_text(json.dumps(frontend), encoding="utf-8")
+    parsed = load_labels(tmp_path / "a.json")
+    assert parsed.intervals == [Interval(2.0, 5.0, 2.1)]
+    save_labels(LABELS, tmp_path / "b.json")            # format scripts/label_intervals.py
+    assert kpi.load_labels("videos/b.mp4", str(tmp_path)) == {
+        "video": "film.mp4", "category": "positive", "first_flash_s": 2.0, "active_intervals": [[2.0, 5.0]]}

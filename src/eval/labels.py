@@ -10,7 +10,9 @@ Plik `labels/<film>.json` (nazwa = nazwa filmu bez rozszerzenia):
       ]
     }
 
-Dla zgodności z pierwotnym planem czytamy też `labels/<film>.csv` z kolumnami
+Czytamy też format frontendu (src/eval/kpi.py):
+    {"category": ..., "first_flash_s": 2.1, "active_intervals": [[2.0, 5.0], ...]}
+(first_flash_s trafia do przedziału, w którym leży). Dla zgodności z pierwotnym planem czytamy też `labels/<film>.csv` z kolumnami
 start_s,end_s[,first_flash_s] (kategoria wtedy z liczby przedziałów).
 Tworzy je narzędzie `scripts/label_intervals.py`.
 
@@ -82,7 +84,15 @@ def load_labels(path: str | Path) -> VideoLabels:
     if category not in CATEGORIES:
         raise ValueError(f"{path}: nieznana kategoria '{category}' (dozwolone: {CATEGORIES})")
     intervals = [Interval(**item) for item in data.get("intervals", [])]
+    intervals += _from_active_intervals(data)
     return VideoLabels(data.get("video", path.stem), category, intervals)
+
+
+def _from_active_intervals(data: dict) -> list[Interval]:
+    """Format frontendu: lista [start, end] + jeden first_flash_s dla całego nagrania."""
+    flash = data.get("first_flash_s")
+    return [Interval(float(a), float(b), flash if flash is not None and a <= flash <= b else None)
+            for a, b in data.get("active_intervals") or []]
 
 
 def _load_csv(path: Path) -> VideoLabels:
