@@ -54,6 +54,10 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   skompilowanych modeli (`detector.cache_dir`); dla kogutów na znanym pojeździe na wycinku liczy
   już tylko `lightbar_model` (bez YOLO pojazdów)
 
+- ✅ Ramki nieprawdopodobne (`detector.max_box`: > 40% kadru albo > 90% wysokości – ściana, droga, maska
+  auta) odrzucane na wyjściu detektora. 5 nagrań (3 min kompilacji + negatywy): usunięte 3 zdarzenia,
+  wszystkie fałszywe (lIIDIowmP3g 0:33, 2:37; vJZZnCL6aNE 0:52), żadne prawdziwe; negatywy bez zmian.
+
 ## Modele (DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - ✅ Wytrenowane i w GitHub Releases (`models-2026-12-01`, `bash scripts/get_models.sh`):
   `lightbar_model` → `lightbar` (test mAP50 0,79; tylko ciasne wycinki ROI, imgsz 384),
