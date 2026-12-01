@@ -58,26 +58,31 @@ Atrapa `src/interface/mock_beacon.py` robi to wszystko w uproszczeniu – można
 
 Szybki test: `python -m pytest -q` oraz `python -m src.pipeline.run_video videos/synthetic.mp4`.
 
-## Pre-AI (`feat/pre-ai`) – deterministyczny detektor kogutów, zero ML
+## Pre-AI – nasza implementacja części A (zero ML)
 
-Moduł PyAV + OpenCV + NumPy: dekodowanie, bramka pikselowa, tracking plam Core+Halo z kompensacją
-ruchu kamery, analiza migotania (półokresy + FFT/czystość widmowa, wielobłyski), belka dachowa /
-wig-wag, tłumienie odbić, tryby dzień/zmierzch/noc. Oddaje w RAM `CandidatePacket`
-(kwadratowy wycinek ≥ 640 px, mapa 9x16, tracki, `active_event_id`).
+Deterministyczny detektor kogutów (PyAV + OpenCV + NumPy), **podpięty** w `config.yaml`:
+
+```yaml
+beacon:
+  source: "src.beacon_a.flicker:FlickerBeaconSource"
+```
+
+Wszystkie parametry: sekcja `beacon_a` w `config.yaml` (`pre_ai` – kaskada, `debug` – wizualizacja).
 
 | Plik | Rola |
 |------|------|
-| `pre_ai_pipeline.py` | kaskada + publiczne API `PreAISession` |
-| `contracts.py` | `CandidatePacket`, `LightTrack`, `RealtimePeakBuffer` |
-| `run_standalone.py` | test samego Pre-AI: tabela zdarzeń, `--save-debug` (JPG z wizualizacją) |
-| `INTEGRATION_GUIDE.py` | wzorcowe użycie `PreAISession` z detektorem |
+| `flicker.py` | `FlickerBeaconSource` – adapter do pipeline'u zespołu (`BeaconCandidate` z cechami) |
+| `pre_ai_pipeline.py` | `PreAIPipeline` (`process_bgr` / `process`), wątek producenta, `PreAISession` |
+| `pre_ai_config.py` | `PreAIConfig` – wczytywanie `beacon_a.pre_ai`, walidacja kluczy |
+| `gate.py`, `scene.py` | Etap 1: bramka pikselowa, oświetlenie (noc/zmierzch/dzień), ruch kamery |
+| `blobs.py`, `tracker.py`, `track_state.py` | Etap 2: plamy Core+Halo, tory z kompensacją ego-motion, ocena |
+| `flicker_analysis.py`, `relations.py` | półokresy + FFT, wielobłyski; belka, wig-wag, odbicia |
+| `roi.py`, `contracts.py` | Etap 3: zdarzenia, kwadratowy ROI; `CandidatePacket`, `RealtimePeakBuffer` |
+| `run_standalone.py`, `debug_view.py` | test samego Pre-AI: tabela zdarzeń, `--save-debug` (JPG) |
+| `INTEGRATION_GUIDE.py` | przykład użycia `PreAISession` |
 
-```python
-from src.beacon_a.pre_ai_pipeline import PreAISession
-with PreAISession("videos/nagranie.mp4") as session:
-    for packet in session:
-        crop = packet.get_roi_crop()          # widok bez kopii, bbox wraca przez crop_xyxy_to_frame()
+```bash
+python -m pytest -q tests/test_beacon_a.py                       # testy części A (bez modelu)
+python -m src.beacon_a.flicker videos/film.mp4                   # kandydaci klatka po klatce
+python -m src.beacon_a.run_standalone videos/film.mp4 --save-debug outputs/pre_ai_debug
 ```
-
-Domyślny próg `prob_threshold=0.8`. Moduł nie jest jeszcze wpięty jako `BeaconSource` ani nie woła
-`EmergencyVerifier` — to następny krok.
