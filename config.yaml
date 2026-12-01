@@ -482,6 +482,12 @@ evaluation:
   boundary_tolerance_s: 0.0 # klatki tak blisko granic przedziału nie liczą się do P/R/F1
                             # (niepewność ręcznego oznaczania); 0 = ściśle jak w regulaminie
   label_seek_s: 1.0         # label_intervals: skok klawiszami j / l
+  label_seek_long_s: 10.0   # label_intervals: skok klawiszami J / L (z Shiftem)
+  label_speeds: [1, 2, 4, 8, 16]   # label_intervals: tempa odtwarzania (+ / -)
+  suspect_min_prob: 0.6     # label_intervals: podejrzany moment = kandydat części A >= tyle
+                            # (0.8 gubi karetkę ze skrzyżowania; to narzędzie ma NIE przeoczyć koguta)
+  suspect_gap_s: 1.0        # ...a kandydaci bliżej niż tyle sekund to ten sam moment
+  suspect_min_duration_s: 0.3   # krótsze momenty pomijamy (kogut miga sekundami)
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:
