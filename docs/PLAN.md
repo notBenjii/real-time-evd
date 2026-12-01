@@ -13,7 +13,7 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
 - ✅ Dashcam: maska statyczna (`src/pipeline/static_mask.py`: auto-OSD w pierwszych sekundach,
   dolny pas, prostokąty), przekazywana części A; miganie liczone dla śledzonych plam (atrapa,
   przykład dla części A); filtr LED/PWM w kaskadzie (reguły `feature_classifier.led_filter`)
-- 🔜 Frontend Streamlit: zakładka „Analiza” (w tym ostrzeżenia z `stats.json["warnings"]`)
+- ✅ Frontend Streamlit: zakładka „Analiza” (podgląd w przeglądarce, wyniki, KPI z `src/eval/kpi.py`)
 - 🔜 Zakładka „Oznaczanie” + `scripts/evaluate_video.py` (KPI, także tabela wg rozdzielczości/FPS)
   Kategorie nagrań w `labels/<film>.json` → `"category"`: `positive`, `negative`,
   `hard_negative_dashcam` (LED-y, migające sygnalizatory, OSD, wycieraczki) – osobny wiersz KPI.

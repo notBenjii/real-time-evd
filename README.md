@@ -65,6 +65,20 @@ python -m src.pipeline.run_video latest --mode replay
 Opcje CLI: `--device GPU` (wszystkie modele) albo `--device vehicle_model=GPU --device lightbar_model=NPU`,
 `--no-video`, `--max-frames N`, `--set klucz=wartość` (np. `--set temporal.on_delay_s=0.2`).
 
+## Frontend (przeglądarka)
+
+```bash
+streamlit run app/streamlit_app.py        # potem http://localhost:8501 (tylko lokalnie, offline)
+```
+
+Zakładka **Analiza**: film z `videos/` albo upload → ustawienia w panelu bocznym (urządzenie
+OpenVINO per model, progi kaskady, on/off_delay_s, verify_interval_s, co rysować) → **Analizuj**:
+pasek postępu i podgląd co N-tą klatkę w przeglądarce (albo *tryb benchmarku* bez podglądu
+= uczciwy FPS). Wyniki: wideo, wykres alarmu i pewności w czasie, lejek kaskady, czasy etapów,
+KPI (gdy jest `labels/<film>.json`), maska statyczna, pobieranie JSONL/wideo; wcześniejsze
+przebiegi z `outputs/` bez ponownego liczenia. Przycisk **Otwórz podgląd na żywo (okno)**
+uruchamia tryb live w osobnym procesie.
+
 ## Architektura (kaskada)
 
 ```
