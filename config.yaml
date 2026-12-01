@@ -42,7 +42,15 @@ static_mask:
 beacon:
   # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
   # np. "src.beacon_a.flicker:FlickerBeaconSource".
-  source: "src.interface.mock_beacon:MockBeaconSource"
+  source: "src.interface.pre_ai_source:PreAIBeaconSource"   # część A (Pre-AI); atrapa: src.interface.mock_beacon:MockBeaconSource
+
+# Część A – moduł Pre-AI (src/beacon_a) przez adapter src/interface/pre_ai_source.py
+beacon_a:
+  min_frame_prob: 0.3       # Pre-AI oddaje tory od tej pewności klatki (jego domyślne 0.8 to za późno
+                            # dla kaskady – niepewne przypadki rozstrzyga u nas YOLO); = feature_classifier.low
+  min_track_prob: 0.1       # słabsze tory pomijamy (szum)
+  skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
+  pre_ai: {}                # nadpisania pól PreAIConfig (src/beacon_a/pre_ai_pipeline.py), np. {roi_y1: 0.8}
 
 # Parametry atrapy części A (src/interface/mock_beacon.py)
 beacon_mock:

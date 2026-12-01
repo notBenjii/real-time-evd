@@ -17,7 +17,8 @@ def run_frames(source, start_s, fps=30, count=20):
 
 
 def test_factory_creates_mock():
-    assert isinstance(create_beacon_source(load_config()), MockBeaconSource)
+    cfg = merge_overrides(load_config(), {"beacon.source": "src.interface.mock_beacon:MockBeaconSource"})
+    assert isinstance(create_beacon_source(cfg), MockBeaconSource)
 
 
 def test_factory_rejects_bad_spec():

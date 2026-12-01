@@ -33,10 +33,24 @@ def available_devices() -> list[str]:
 def render_sidebar(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Ustawienia (domyślne z config.yaml). Zwraca (nadpisania configu, ustawienia podglądu)."""
     st.sidebar.header("Ustawienia")
-    overrides = render_models(config)
+    overrides = render_source(config)
+    overrides.update(render_models(config))
     overrides.update(render_cascade(config))
     overrides.update(render_drawing(config, overrides))
     return overrides, render_preview()
+
+
+SOURCES = {"część A (Pre-AI)": "src.interface.pre_ai_source:PreAIBeaconSource",
+           "atrapa części A": "src.interface.mock_beacon:MockBeaconSource"}
+
+
+def render_source(config: dict[str, Any]) -> dict[str, Any]:
+    """Skąd biorą się migające plamy: prawdziwa część A albo atrapa (do testów)."""
+    st.sidebar.subheader("Kandydaci (część A)")
+    names = list(SOURCES)
+    current = next((n for n, s in SOURCES.items() if s == config["beacon"]["source"]), names[0])
+    choice = st.sidebar.radio("źródło", names, index=names.index(current), label_visibility="collapsed")
+    return {"beacon.source": SOURCES[choice]}
 
 
 def render_models(config: dict[str, Any]) -> dict[str, Any]:
