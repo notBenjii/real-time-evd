@@ -459,6 +459,7 @@ output:
   video_preset: "veryfast"  # dla libx264
   crf: 23                   # dla libx264
   hw_bitrate: 8000000       # dla koderów sprzętowych [bit/s]
+  video_queue_size: 8       # kolejka do wątku kodera wideo (pętla czeka, gdy pełna – nic nie ginie)
   fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
   jsonl_buffer_lines: 200
   debug_jsonl: true         # debug.jsonl: dla każdej klatki z kandydatami powód decyzji
