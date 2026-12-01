@@ -350,9 +350,6 @@ classes:
 detector:
   num_requests: 4           # równoległe żądania w AsyncInferQueue (na model)
   performance_hint: "LATENCY"   # LATENCY / THROUGHPUT
-  max_box:                  # ramki nieprawdopodobne odrzucane od razu (każdy model, pełna klatka i wycinki):
-    max_area_frac: 0.4      # > 40% kadru = ściana / droga / maska własnego auta, nie pojazd przed nami
-    max_height_frac: 0.9    # prawie na całą wysokość kadru – j.w. (fałszywe alarmy na lIIDIowmP3g 0:33, 2:37)
   cache_dir: "models/.ov_cache"  # cache skompilowanych modeli OpenVINO: start na GPU/NPU w sekundy,
                                  # nie dziesiątki sekund (null = bez cache)
   verify_interval_s: 0.5    # wynik YOLO dla danego tracka ważny przez tyle sekund
