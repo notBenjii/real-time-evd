@@ -12,8 +12,13 @@ from src.config import load_config, merge_overrides, resolve_path
 from src.inference.vehicle_detector import VehicleDetector
 from src.types import Box
 
-CFG = load_config()
-COCO = CFG["detector"]["models"]["vehicle_model"]["model_xml"]
+# Mechanikę sprawdzamy na zapasowym modelu COCO – niezależnie od tego, co jest domyślnie w config.yaml.
+COCO = "models/yolo11n_coco_openvino/yolo11n.xml"
+CFG = merge_overrides(load_config(), {
+    "detector.models.vehicle_model.model_xml": COCO,
+    "detector.models.vehicle_model.num_model_classes": 80,
+    "detector.models.vehicle_model.names": {2: "car", 5: "bus", 7: "truck", 9: "traffic_light"},
+    "detector.models.lightbar_model.enabled": False})
 IMAGE = next(Path(resolve_path(".venv")).glob("lib/python3*/site-packages/ultralytics/assets/bus.jpg"), None)
 pytestmark = pytest.mark.skipif(not resolve_path(COCO).exists() or IMAGE is None, reason="brak modelu/zdjęcia")
 
