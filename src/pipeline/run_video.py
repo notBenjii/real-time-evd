@@ -108,7 +108,8 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
     config = merge_overrides(config, overrides)
     video_path = Path(video_path)
     reader = VideoReader(video_path)
-    out_dir = output_dir or make_output_dir(video_path, config)
+    out_dir = Path(output_dir) if output_dir else make_output_dir(video_path, config)
+    out_dir.mkdir(parents=True, exist_ok=True)
     pipeline = Pipeline(config, reader.info, detector or create_detector(config))
     writer = VideoWriter(out_dir / "annotated.mp4", reader.info, config["output"]) \
         if config["output"]["write_video"] else None
@@ -209,8 +210,6 @@ def main() -> None:
         overrides["detector.device"] = args.device
     if args.no_video:
         overrides["output.write_video"] = False
-    if args.out:
-        args.out.mkdir(parents=True, exist_ok=True)
     process_video(args.video, load_config(args.config), overrides=overrides, output_dir=args.out,
                   max_frames=args.max_frames)
 
