@@ -7,16 +7,20 @@ odsetek fałszywych klatek, tryb oświetlenia. Każdą zmianę w `src/beacon_a/`
 Nagrania testowe: `skrzyzowanie.mp4` (kamera miejska 1080p, karetka, kogut miga 15,3–27,0 s) i
 `nagranie2.mp4` (dashcam 1024x576, słoneczny dzień, BRAK koguta – trudny negatyw).
 
-## Zmienione u nas configiem (bez zmian w kodzie części A)
+## Stan po przebudowie części A (main, 2026-12-01) + zmiana configu
 
-`config.yaml` → `beacon_a.pre_ai`:
+Tryb dzienny jest już poprawiony przez zespół (`luma_day: 95`). Dodatkowo `config.yaml` →
+`beacon_a.pre_ai.decode.proc_width`: **640 → 960** (daleki kogut miał 3–4 px):
 
-| pole | było | jest | efekt |
+| ustawienie | skrzyżowanie: 1. kandydat | czułość (próg 0,3) | nagranie2: fałszywe (0,3 / 0,5) |
 |---|---|---|---|
-| `proc_width` | 640 | **960** | czułość na karetce 23% → 43% klatek (próg 0,3), 11% → 25% (0,5); fałszywe +3 pkt; FPS całości 441 → 356 (Mac CPU) |
-| `luma_day` | 160 | **100** | dzienne nagrania (jasność pasa drogi 110–133) były „zmierzchem”; teraz „day”; fałszywe na nagraniu2 −3 pkt |
+| domyślne, 640 px | 4967 ms | 26% | 77% / 39% |
+| domyślne, **960 px** | 4467 ms | 46% | 80% / 38% |
+| profil `cctv`, 640 px | 3234 ms | 55% | 95% / 63% |
+| profil `cctv`, **960 px** | 2867 ms | 70% | 96% / 64% |
 
-Propozycja: przenieść te wartości jako domyślne do `PreAIConfig`.
+Koszt 960 px: FPS całego pipeline'u 441 → 356 (Mac CPU, nagranie 1080p). Profil `cctv` tylko dla
+kamer nieruchomych – na dashcamie fałszywi kandydaci w ~95% klatek.
 
 ## Wymaga zmian w kodzie części A
 
@@ -41,3 +45,5 @@ python scripts/eval_part_a.py videos/skrzyzowanie.mp4 videos/nagranie2.mp4      
 python scripts/eval_part_a.py videos/skrzyzowanie.mp4 videos/nagranie2.mp4 --set gate_jump_thr=40
 ```
 Cel: na skrzyżowaniu 1. kandydat < 1 s od 15,3 s, na nagraniu2 fałszywe < 5% przy progu 0,5.
+Po przebudowie części A alarm na filmie syntetycznym przychodzi ~0,1 s później niż wcześniej (2,87 s vs 2,77 s)
+– test tests/test_pre_ai_source.py ma teraz luźniejszą granicę (3,0 s).

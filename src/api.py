@@ -9,6 +9,10 @@
         writer.write(frame, result)
     writer.close(verifier.stats())
 
+Ścieżka „pojazd najpierw”: co `full_frame.interval_s` process() sam uruchamia YOLO na pełnej
+klatce. Górne części znalezionych pojazdów zwraca `verifier.focus_rois()` – część A może tam
+szukać koguta czulej (opcjonalnie; przekazujemy je przed znalezieniem kandydatów następnej klatki).
+
 Klatka idzie przez referencję i NIE jest modyfikowana. Ramki kandydatów są w pikselach
 klatki, którą dostajemy (roboczej); JSONL przelicza je na piksele oryginału (`scale`). Wołać na KAŻDEJ klatce,
 także z pustą listą kandydatów – wtedy alarm może się wyłączyć.
@@ -29,6 +33,8 @@ import yaml
 from src.config import resolve_path
 from src.fusion.cascade import CascadeContext, Funnel, run_cascade
 from src.fusion.feature_classifier import FeatureClassifier, thresholds_from_config
+from src.fusion.box_smoother import VehicleSmoother
+from src.fusion.full_frame import FullFrameScout
 from src.fusion.match import ClassRoles
 from src.fusion.temporal import TemporalFilter, group_into_vehicles
 from src.inference.roi_verifier import RoiVerifier
@@ -38,7 +44,7 @@ from src.pipeline.static_mask import StaticMask
 from src.pipeline.timing import FpsMeter, StageTimer
 from src.pipeline.video_io import JsonlWriter, VideoWriter, probe_video
 from src.tracking.tracker import IoUTracker
-from src.types import BeaconCandidate, FrameResult
+from src.types import BeaconCandidate, Box, FrameResult
 
 log = logging.getLogger(__name__)
 
@@ -67,8 +73,12 @@ class EmergencyVerifier:
         self.roles = ClassRoles(config["classes"])
         self.tracker = IoUTracker(config["tracker"], fps)
         self.detector = detector or create_detector(config)
-        self.verifier = RoiVerifier(self.detector, config["detector"], fps)
+        self.scout = FullFrameScout(self.detector, config, self.roles, fps)
+        self.verifier = RoiVerifier(self.detector, config["detector"], fps, self.scout)
+        self.last_frame_id, self.frame_size = -1, (0, 0)
+        self.full_frame_fresh = False
         self.temporal = TemporalFilter(config["temporal"], fps)
+        self.smoother = VehicleSmoother(config["temporal"]["box_smoothing"], fps)
         self.thresholds = thresholds_from_config(config["feature_classifier"])
         self.classifier = FeatureClassifier(config["feature_classifier"], fps,
                                             config["video"]["low_fps_threshold"])
@@ -86,6 +96,11 @@ class EmergencyVerifier:
         """Wynik dla jednej klatki (BGR uint8, pełna rozdzielczość, tylko do odczytu)."""
         self.frames += 1
         self.funnel.add("0_klatki")
+        self.last_frame_id, self.frame_size = frame_id, (frame.shape[1], frame.shape[0])
+        with self.timer.stage("1c_yolo_pelna_klatka"):
+            self.full_frame_fresh = self.scout.update(frame, frame_id)   # ścieżka „pojazd najpierw”
+            if self.full_frame_fresh:
+                self.funnel.add("0c_detekcje_pelnoklatkowe")
         with self.timer.stage("1b_maska_statyczna"):
             self.static_mask.update(frame, frame_id)
             candidates = self._outside_mask(candidates)
@@ -97,6 +112,10 @@ class EmergencyVerifier:
         else:
             decisions = self._run_cascade(frame, frame_id, candidates)
         return self._finish(frame_id, timestamp_s, decisions)
+
+    def focus_rois(self) -> list[Box]:
+        """Górne części pojazdów z ostatniej detekcji pełnoklatkowej (dla BeaconSource / części A)."""
+        return self.scout.focus_rois(self.last_frame_id, *self.frame_size)
 
     def _outside_mask(self, candidates: list[BeaconCandidate]) -> list[BeaconCandidate]:
         """Odrzuca kandydatów w obszarach pomijanych (OSD, maska auta)."""
@@ -116,10 +135,13 @@ class EmergencyVerifier:
         with self.timer.stage("4_wygladzanie"):
             active = self.temporal.update(decisions, frame_id)
             vehicles = group_into_vehicles(active, self.config["temporal"]["group_iou"])
+            fresh = self.scout.vehicles(frame_id) if self.full_frame_fresh else None
+            vehicles = self.smoother.update(vehicles, frame_id, fresh)
         detections = self.verifier.last_detections if decisions else []
         result = FrameResult(frame_id, timestamp_s, vehicles, scale=self.scale,
                              debug={"decisions": decisions, "detections": detections,
-                                    "static_mask": self.static_mask})
+                                    "static_mask": self.static_mask,
+                                    "full_frame_ran": self.full_frame_fresh})
         self.funnel.add("6_klatki_z_alarmem", int(result.emergency_active))
         return result
 
@@ -130,9 +152,31 @@ class EmergencyVerifier:
         return {"models": self.detector.describe(),
                 "stage_ms_per_frame": dict(sorted(times.items())),
                 "yolo_roi_runs": self.verifier.inference_runs,
+                "yolo_full_frame_runs": self.scout.runs,
+                "yolo_roi_skipped_known_vehicle": self.scout.roi_skipped,
                 "warnings": self.warnings,
                 "osd_boxes": [b.to_list() for b in self.static_mask.osd_boxes],
                 "funnel": dict(sorted(self.funnel.counts.items()))}
+
+
+def decision_record(d: Any, scale: tuple[float, float]) -> dict[str, Any]:
+    """Jeden kandydat w debug.jsonl: co przyszło z części A i dlaczego tak zdecydowaliśmy."""
+    cand = d.candidate
+    return {"track_id": cand.track_id, "box": cand.box.scale(*scale).to_list(),
+            "score_a": round(float(cand.score), 4), "feature_score": round(float(d.feature_score), 4),
+            "zone": d.zone.value, "rules": d.rules, "yolo": d.yolo_source,
+            "vehicle_detected": d.vehicle_detected, "alarm": d.alarm, "reason": d.reason,
+            "confidence": round(float(d.confidence), 4),
+            "features": {k: v for k, v in cand.features.to_dict().items()
+                         if v is not None and isinstance(v, (int, float, str, bool))}}
+
+
+def debug_record(result: FrameResult) -> dict[str, Any]:
+    """Linia debug.jsonl dla klatki z kandydatami (ramki w pikselach oryginału, jak w frames.jsonl)."""
+    return {"frame_id": result.frame_id, "timestamp_s": round(result.timestamp_s, 4),
+            "emergency_active": result.emergency_active,
+            "full_frame_ran": bool(result.debug.get("full_frame_ran")),
+            "candidates": [decision_record(d, result.scale) for d in result.debug["decisions"]]}
 
 
 @dataclass
@@ -158,6 +202,7 @@ class OutputWriter:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.fps = fps or probe_video(video_path, config["video"]).fps
         self.jsonl = JsonlWriter(self.out_dir / "frames.jsonl", config["output"]["jsonl_buffer_lines"])
+        self.debug_jsonl = JsonlWriter(self.out_dir / "debug.jsonl", config["output"]["jsonl_buffer_lines"])             if config["output"].get("debug_jsonl") else None
         self.video: VideoWriter | None = None
         self.fps_meter = FpsMeter(config["output"]["fps_window_s"])
         self.current_fps, self.frames = 0.0, 0
@@ -175,6 +220,8 @@ class OutputWriter:
         self.static_mask = result.debug.get("static_mask", self.static_mask)
         with self.timer.stage("5a_jsonl"):
             self.jsonl.write(json.dumps(result.to_dict()))
+            if self.debug_jsonl is not None and result.debug.get("decisions"):
+                self.debug_jsonl.write(json.dumps(debug_record(result)))
         annotated = None
         if self.config["output"]["write_video"] or annotate_frame:
             with self.timer.stage("5b_rysowanie"):
@@ -201,6 +248,8 @@ class OutputWriter:
     def close(self, extra_stats: dict[str, Any] | None = None, wall_time_s: float | None = None) -> RunSummary:
         """Domyka pliki i zapisuje stats.json (+ użyty config)."""
         self.jsonl.close()
+        if self.debug_jsonl is not None:
+            self.debug_jsonl.close()
         if self.video is not None:
             self.video.close()
         stats = self._build_stats(extra_stats or {}, wall_time_s)

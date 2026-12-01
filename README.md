@@ -102,7 +102,19 @@ klatka -> BeaconSource (część A) -> tracker IoU -> klasyfikator cech: NO / UN
           UNSURE  -> YOLO na wycinku pod kogutem -> alarm tylko przy pojeździe na dachu
           YES     -> alarm; YOLO daje box_2d (opcjonalne weto); brak pojazdu -> box szacowany z koguta
        -> histereza per track (on_delay_s / off_delay_s) -> grupowanie świateł w pojazdy -> JSONL
+
+„pojazd najpierw” (co full_frame.interval_s): YOLO na pełnej klatce -> górne części pojazdów
+          -> BeaconSource.focus_rois (czulsze progi, ratuje dzień) + pominięcie YOLO na wycinku,
+             gdy kogut leży na dachu znanego pojazdu; asynchronicznie (sieć liczy w tle),
+             najlepiej na osobnym urządzeniu: detector.models.vehicle_model.device_full: GPU
+stabilne ramki: EMA ramki per pojazd (temporal.box_smoothing), ramka z YOLO ma pierwszeństwo
+             przed szacowaną z koguta, świeża detekcja pełnoklatkowa poprawia pozycję
 ```
+
+**debug.jsonl** (`output.debug_jsonl`): dla każdej klatki z kandydatami i każdego kandydata –
+cechy z części A, `feature_score`, strefa, reguły, które zadziałały, źródło wyniku YOLO
+(`roi` / `full_frame` / `cache`), powód decyzji i alarm. Do strojenia progów i dla jury
+(system jest wytłumaczalny). W `stats.json`: `yolo_full_frame_runs`, `yolo_roi_skipped_known_vehicle`.
 
 ## Część A (Pre-AI) w pipeline
 
@@ -130,6 +142,7 @@ reader = VideoReader("videos/film.mp4", config["video"])        # klatki ROBOCZE
 verifier = EmergencyVerifier(config, fps=reader.info.fps, scale=reader.info.scale)
 writer = OutputWriter(config, "videos/film.mp4", fps=reader.info.fps)   # wideo + JSONL + stats.json
 for frame_id, timestamp_s, frame in reader:
+    focus = verifier.focus_rois()        # opcjonalnie: dachy pojazdów z detekcji pełnoklatkowej
     candidates = moj_filtr(frame, frame_id, timestamp_s)        # list[BeaconCandidate], piksele TEJ klatki
     result = verifier.process(frame, frame_id, timestamp_s, candidates)
     writer.write(frame, result)                                 # JSONL w pikselach ORYGINAŁU

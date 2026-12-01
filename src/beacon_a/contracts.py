@@ -25,6 +25,7 @@ COLOR_CATEGORY: dict[str, LightCategory] = {
     "red": "emergency_high",
     "amber": "amber_bonus",
 }
+GRID_ROWS, GRID_COLS = 9, 16                   # spatial_prob_grid: strefy kadru (wiersze x kolumny)
 
 
 # --------------------------------------------------------------------------- #

@@ -8,7 +8,7 @@ oraz tryb oświetlenia (light_mode), który część A przypisała nagraniu.
 
   python scripts/eval_part_a.py videos/skrzyzowanie.mp4 videos/nagranie2.mp4
   python scripts/eval_part_a.py videos/*.mp4 --set roi_y0=0.0 --set proc_width=960
-(--set nadpisuje pola PreAIConfig, tak jak config.yaml -> beacon_a.pre_ai)
+(--set nadpisuje pola PreAIConfig jak config.yaml -> beacon_a.pre_ai_overrides; --profile cctv itp.)
 """
 from __future__ import annotations
 
@@ -70,11 +70,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("videos", nargs="+", type=Path)
     parser.add_argument("--set", action="append", default=[], metavar="POLE=WARTOŚĆ", help="pole PreAIConfig")
+    parser.add_argument("--profile", default=None, help="profil z beacon_a.profiles, np. cctv")
     args = parser.parse_args()
     overrides = {k: yaml.safe_load(v) for k, _, v in (s.partition("=") for s in args.set)}
     base = load_config()
-    config = merge_overrides(base, {"beacon_a.pre_ai": {**(base["beacon_a"].get("pre_ai") or {}), **overrides},
-                                    "beacon_a.min_frame_prob": min(THRESHOLDS)})
+    config = merge_overrides(base, {
+        "beacon_a.pre_ai_overrides": {**(base["beacon_a"].get("pre_ai_overrides") or {}), **overrides},
+        "beacon_a.profile": args.profile or base["beacon_a"].get("profile"),
+        "beacon_a.min_frame_prob": min(THRESHOLDS)})
     log.info("%-22s %-11s %5s %9s %8s %8s  %s", "film", "kategoria", "próg", "1.kand ms", "czułość", "fałszywe",
              "tryb oświetlenia")
     for video in args.videos:
