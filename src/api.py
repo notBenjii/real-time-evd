@@ -30,12 +30,12 @@ import cv2
 import numpy as np
 import yaml
 
-from src.config import resolve_path
+from src.config import resolve_path, seconds_to_frames
 from src.fusion.cascade import CascadeContext, Funnel, run_cascade
 from src.fusion.feature_classifier import FeatureClassifier, thresholds_from_config
 from src.fusion.box_smoother import VehicleSmoother
 from src.fusion.full_frame import FullFrameScout
-from src.fusion.match import ClassRoles
+from src.fusion.match import ClassRoles, VehicleMemory
 from src.fusion.temporal import TemporalFilter, group_into_vehicles
 from src.inference.roi_verifier import RoiVerifier
 from src.inference.vehicle_detector import VehicleDetector
@@ -79,6 +79,7 @@ class EmergencyVerifier:
         self.full_frame_fresh = False
         self.temporal = TemporalFilter(config["temporal"], fps)
         self.smoother = VehicleSmoother(config["temporal"]["box_smoothing"], fps)
+        self.vehicle_memory = VehicleMemory(seconds_to_frames(config["match"]["confirm_memory_s"], fps))
         self.thresholds = thresholds_from_config(config["feature_classifier"])
         self.classifier = FeatureClassifier(config["feature_classifier"], fps,
                                             config["video"]["low_fps_threshold"])
@@ -128,7 +129,8 @@ class EmergencyVerifier:
             self.verifier.forget(self.tracker.update(candidates, frame_id))
         with self.timer.stage("3_kaskada_z_yolo"):
             self.verifier.set_frame(frame, frame_id)
-            ctx = CascadeContext(self.classifier, self.roles, self.config, frame.shape[1], frame.shape[0])
+            ctx = CascadeContext(self.classifier, self.roles, self.config, frame.shape[1], frame.shape[0],
+                                 memory=self.vehicle_memory, frame_id=frame_id)
             return run_cascade(candidates, self.thresholds, self.verifier, ctx, self.funnel)
 
     def _finish(self, frame_id: int, timestamp_s: float, decisions: list) -> FrameResult:
