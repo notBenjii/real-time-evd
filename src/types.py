@@ -188,6 +188,7 @@ class EmergencyVehicle:
     lightbar_box: Box | None = None
     track_id: int | None = None          # tylko do rysowania, nie trafia do JSON
     detected: bool = True                # False = ramka szacowana z koguta (fallback); nie trafia do JSON
+    vlm_verdict: bool | None = None      # weryfikator VLM: True / False / None (nie pytany); nie trafia do JSON
 
     def to_dict(self, scale: tuple[float, float] = (1.0, 1.0)) -> dict[str, Any]:
         """Słownik do JSONL; `scale` przelicza ramki z klatki roboczej na piksele oryginału."""
