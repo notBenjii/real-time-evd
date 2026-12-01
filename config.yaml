@@ -85,6 +85,7 @@ beacon_a:
       blue: [255, 140, 0]
       red: [40, 40, 255]
       amber: [0, 170, 255]
+      white: [230, 230, 230]   # [white-flash]
       reflection: [150, 150, 150]
       roi: [0, 255, 0]
       grid: [190, 190, 190]
@@ -189,7 +190,7 @@ beacon_a:
       freq_steady_hz: 0.7   # poniżej: stałe światło (słońce, STOP)
       freq_turn_band_hz: [1.2, 1.8]   # kierunkowskazy / awaryjne
       freq_slow_score: 0.3
-      freq_turn_score: {blue: 0.7, red: 0.25, amber: 0.1}
+      freq_turn_score: {blue: 0.7, red: 0.25, amber: 0.1, white: 0.3}
       freq_strobe_min_hz: 2.0
       freq_near_strobe_score: 0.6
       freq_strobe_max_hz: 12.0
@@ -222,6 +223,26 @@ beacon_a:
       red_lowsnr_snr: 2.2         # czerwony bez rdzenia i z SNR poniżej = lakier/odblask...
       red_core_min_ratio: 0.2     # ...(rdzeń w < 20% obserwacji)
       red_lowsnr_penalty: 0.25    # ...mnożnik track_prob
+    motion_verify:          # [motion-verify] spójność błysków: pozycja/ruch + liczba błysków w oknie
+      mv_min_flashes: 2           # od tylu błysków w oknie (track_window_s) pełne zaufanie
+      mv_single_flash_factor: 0.2 # odizolowane mignięcie (brak kolejnego przez mv_isolated_after_s) -> mnożnik
+      mv_isolated_after_s: 0.8    # po tylu sekundach bez 2. błysku mignięcie uznajemy za pojedyncze
+      mv_first_flash_score: [0.5, 0.75]  # rytm 1. i 2. błysku, zanim znana jest częstotliwość (szybka reakcja)
+    white:                  # [white-flash] białe, prześwietlone błyski (dzień, odległość, kompresja)
+      white_enabled: true
+      white_gate_min_px: 4        # bramka otwiera się od tylu pikseli białych błysków
+      white_v_min: 230            # plama: prześwietlony piksel (linie na jezdni / lakier ~200-220 -> FP)...
+      white_s_max: 110            # ...mało nasycony (nasycone -> kanały blue/red/amber)...
+      white_delta: 45             # ...jaśniejszy od wolnego tła o tyle
+      white_bg_alpha: 0.05        # tempo doganiania tła w górę (stojące białe obiekty znikają po ~1 s)
+      white_repeat_decay: 0.97    # zanik licznika zapaleń piksela na klatkę (0.95 -> kogut 3 Hz wykrywany dopiero po ~7 błyskach)
+      white_repeat_min: 2.7       # min. licznik (~3-4 zapalenia w okolicy 3x3) – jadące auto zapala piksel raz
+      white_min_blob_area: 2
+      mv_min_points: 3            # min. zapaleń do dopasowania trajektorii
+      mv_history_flashes: 8       # ile ostatnich zapaleń toru pamiętamy (pozycje do trajektorii)
+      mv_scale_mult: 2.5          # tolerancja RMS = mult * max(motion_min_scale_px, motion_size_mult * rozmiar); powyżej kara
+      mv_coherence_floor: 0.2     # chaotyczne pozycje -> mnożnik nie niższy niż to
+      mv_coherence_prior: 0.9     # za mało błysków do oceny trajektorii (np. 2 błyski wolnego koguta)
     relations:              # belka dachowa, wig-wag, odbicia
       pulsing_min_hz: 0.7
       pearson_min_len: 10
@@ -255,7 +276,7 @@ beacon_a:
       blue_red_min_prob: 0.3
       blue_red_bonus: 0.3
       amber_weight: 0.5     # pomarańczowy sam nie przekracza progu – tylko podbija
-      color_frame_weight: {blue: 1.0, red: 1.0, amber: 1.0}   # red<1 gubi karetkę, blue>1 wzmacnia niebo
+      color_frame_weight: {blue: 1.0, red: 1.0, amber: 1.0, white: 1.0}   # red<1 gubi karetkę, blue>1 wzmacnia niebo; [white-flash] white<1 -> karetka z film.mp4 nie przekraczała 0.8
     output:                 # zdarzenia, pakiety, ROI dla modelu
       prob_threshold: 0.8   # karetka 0.92 vs słońce w drzewach 0.79 (nasze nagrania)
       event_gap_s: 1.0

@@ -33,3 +33,6 @@ runs/
 *.mkv
 
 # labels/ ZOSTAJE w gicie (małe pliki JSON z oznaczeniami nagrań testowych)
+
+# Wyniki trybu debug części A (run_standalone --save-debug/--save-video)
+src/beacon_a/debug_output/

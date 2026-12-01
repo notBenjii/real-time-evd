@@ -26,6 +26,7 @@ from .pre_ai_config import DAY, DUSK, NIGHT, PreAIConfig, load_pre_ai_config
 from .roi import EventAggregator, compute_ai_roi
 from .scene import SceneAnalyzer
 from .tracker import LightBlobTracker
+from .white_flash import WhiteFlashMap
 
 __all__ = ["PreAISession", "PreAIConfig", "PipelineStats", "PreAIPipeline", "CandidatePacket",
            "LightTrack", "GRID_ROWS", "GRID_COLS", "load_pre_ai_config", "pre_ai_worker"]
@@ -76,6 +77,7 @@ class PreAIPipeline:
         hold = max(1, int(round(cfg.hold_seconds * fps)))
         min_px = max(cfg.gate_min_px_abs, int(cfg.gate_min_px_frac * roi_h * roi_w))
         self.gate = FastPixelGate(roi_h, roi_w, hist_off, hold, cfg.gate_jump_thr, cfg.gate_v_min, min_px)
+        self.white = WhiteFlashMap(roi_h, roi_w, cfg) if cfg.white_enabled else None   # [white-flash]
         self.scene = SceneAnalyzer(roi_h, roi_w, cfg)
         self.tracker = LightBlobTracker(roi_h, roi_w, self.y0, self.proc_w, self.proc_h, fps, cfg)
         self.events = EventAggregator(cfg.prob_threshold, max(1, int(round(cfg.event_gap_s * fps))))
@@ -122,7 +124,8 @@ class PreAIPipeline:
         """Bramka + scena (Etap 1), tracker z ego-motion (Etap 2)."""
         st, t1 = self.stats, time.perf_counter()
         roi = proc[self.y0:self.y1]                        # widok, bez kopii
-        active = self.gate.step(roi)
+        white_hit = self.white is not None and self.white.update(roi) >= self.cfg.white_gate_min_px
+        active = self.gate.step(roi, white_hit)          # [white-flash] białe błyski też otwierają bramkę
         self.scene.observe(roi)
         st.light_mode_frames[self.scene.mode] += 1
         st.mean_luma_sum += self.scene.mean_luma
@@ -134,7 +137,8 @@ class PreAIPipeline:
             return None
         self.last_ego = self.scene.ego_shift() if self.cfg.ego_motion else (0.0, 0.0)
         st.ego_abs_sum += abs(complex(*self.last_ego))
-        prob = self.tracker.update(roi, frame_idx, *self.last_ego, self.scene.mode)
+        prob = self.tracker.update(roi, frame_idx, *self.last_ego, self.scene.mode,
+                                   self.white.mask if self.white is not None else None)
         self.last_stage2_ms = (time.perf_counter() - t2) * 1e3
         st.stage2_s += self.last_stage2_ms / 1e3
         st.stage2_frames += 1
