@@ -40,6 +40,7 @@ class LightBlobTracker:
         self.blobs.prepare(roi_bgr, light_mode, white_mask)   # [white-flash]
         for c in COLORS:
             self._associate(c, self.blobs.detect(c), frame_idx, ego_dx, ego_dy)
+        self.scorer.hold_active = light_mode in self.cfg.fh_modes    # [flash-hold]
         live = self._analyze_live()
         apply_relations(live, self.cfg, self.proc_w, self.proc_h)
         return self._aggregate(live)

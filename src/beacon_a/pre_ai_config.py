@@ -159,6 +159,14 @@ class PreAIConfig:
     mv_history_flashes: int
     mv_isolated_after_s: float
     mv_first_flash_score: tuple
+    # flash_hold – pamięć wyniku toru rosnąca z każdym błyskiem [flash-hold]
+    fh_enabled: bool
+    fh_modes: tuple
+    fh_arm: float
+    fh_step: float
+    fh_cap: float
+    fh_decay_per_s: float
+    fh_gap_s: float
     # white – białe (prześwietlone) błyski [white-flash]
     white_enabled: bool
     white_modes: tuple

@@ -327,6 +327,40 @@ def test_reflection_rules(dy_frac, lower_val, is_refl):
     assert lower.is_reflection is is_refl and not upper.is_reflection
 
 
+def _hold_run(scorer: TrackScorer, t: TrackState, probs: list[float], flash_every: int) -> list[float]:
+    """[flash-hold] Kolejne klatki: surowy wynik z `probs`, zapalenie co `flash_every` klatek (0 = brak)."""
+    out = []
+    for i, p in enumerate(probs, 1):
+        t.since_flash += 1
+        if flash_every and i % flash_every == 0:
+            t.flash_total, t.since_flash = t.flash_total + 1, 0
+        out.append(scorer._flash_hold(t, p))
+    return out
+
+
+def test_flash_hold_grows_with_each_flash_and_survives_weak_fft_window():
+    scorer = TrackScorer(FPS, 27, 18, 7, PRE)
+    t = _state(1, BLUE, 100, 50)
+    t.motion_verif = 1.0
+    armed = _hold_run(scorer, t, [0.45] * 5, 0)[-1]
+    weak = _hold_run(scorer, t, [0.05] * 60, 10)          # 2 s słabego FFT, lampa miga 3 Hz
+    assert armed == pytest.approx(0.45)
+    assert min(weak) >= PRE.fh_arm, "zasłonięta lampa nie może spaść prawie do zera między błyskami"
+    assert weak[-1] > weak[9] and max(weak) <= PRE.fh_cap, "każdy błysk podnosi pamięć (do limitu)"
+
+
+def test_flash_hold_needs_arming_and_stops_with_flashing():
+    scorer = TrackScorer(FPS, 27, 18, 7, PRE)
+    never = _state(1, BLUE, 100, 50)
+    never.motion_verif = 1.0
+    assert max(_hold_run(scorer, never, [0.1] * 60, 5)) == pytest.approx(0.1), "bez uzbrojenia nic nie zyskuje"
+    t = _state(2, BLUE, 100, 50)
+    t.motion_verif = 1.0
+    _hold_run(scorer, t, [0.5] * 10, 5)
+    stopped = _hold_run(scorer, t, [0.02] * (scorer.hold_gap_frames + 2), 0)
+    assert stopped[-1] == pytest.approx(0.02), "lampa przestała migać → pamięć znika"
+
+
 # --------------------------------------------------------------------------- zasady CONTRIBUTING.md
 def test_beacon_a_code_rules():
     """Brak print(), funkcje < 30 linii."""
@@ -426,11 +460,13 @@ def _cand(color, x, purity=None, **extra):
     ([_cand("amber", 100)], "day", []),                                  # sam pomarańczowy → odpada
     ([_cand("amber", 100), _cand("blue", 150)], "day", ["amber", "blue"]),  # przy niebieskim → zostaje
     ([_cand("amber", 100), _cand("blue", 600)], "day", ["blue"]),        # niebieski daleko → amber odpada
-    ([_cand("red", 100, purity=0.1)], "night", []),                      # czerwony w nocy bez rytmu → odpada
-    ([_cand("red", 100, purity=0.1)], "day", ["red"]),                   # w dzień reguła nie działa
-    ([_cand("red", 100, purity=0.8)], "night", ["red"]),                 # czysty rytm → zostaje
-    ([_cand("red", 100, is_multi_flash=True)], "night", ["red"]),        # wielobłysk → zostaje
-    ([_cand("red", 100, wigwag_corr=-0.8)], "night", ["red"]),           # naprzemienność (wig-wag) → zostaje
+    ([_cand("red", 100, purity=0.1, crest_factor=3.0)], "night", []),    # czerwony w nocy bez rytmu → odpada
+    ([_cand("red", 100, purity=0.1, crest_factor=3.0)], "day", ["red"]), # w dzień reguła rytmu nie działa
+    ([_cand("red", 100, purity=0.8, crest_factor=3.0)], "night", ["red"]),  # czysty rytm → zostaje
+    ([_cand("red", 100, is_multi_flash=True, crest_factor=3.0)], "night", ["red"]),  # wielobłysk → zostaje
+    ([_cand("red", 100, wigwag_corr=-0.8, crest_factor=3.0)], "night", ["red"]),     # wig-wag → zostaje
+    ([_cand("red", 100, purity=0.8, crest_factor=1.2)], "day", []),      # tylna lampa (świeci stale) → odpada
+    ([_cand("blue", 100, crest_factor=1.2)], "day", ["blue"]),           # reguła crest tylko dla czerwonego
 ])
 def test_color_rules(cands, mode, kept):
     src = PreAIBeaconSource(CFG)
@@ -467,3 +503,11 @@ def test_confirm_queue_drops_short_lived_tracks():
     gap = CFG["beacon_a"]["confirm_gap_frames"]
     assert src._confirm([], 3, wait + 0.05) == []                # zniknął…
     assert src._confirm([c], 4 + gap, wait + 0.2) == []          # …i wrócił po przerwie: czeka od nowa
+
+
+def test_confirm_queue_only_at_night():
+    """W dzień poczekalnia nie opóźnia kandydata (fałszywek już nie ma, a kosztowała czułość)."""
+    src = PreAIBeaconSource(CFG)
+    c = _cand("blue", 100)
+    assert src._confirm([c], 0, 0.0, "day") == [c]
+    assert src._confirm([_cand("red", 300)], 0, 0.0, "night") == []

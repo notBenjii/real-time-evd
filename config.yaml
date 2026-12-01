@@ -78,10 +78,13 @@ beacon_a:
   confirm_s: 0.2             # poczekalnia: nowy kandydat idzie do kaskady/YOLO dopiero, gdy jego tor przez tyle
                              # sekund przechodzi filtry Pre-AI; zniknie/odpadnie wcześniej = YOLO go nie widzi
   max_missed_s: 0.2          # tor niewidziany dłużej = nieaktualna pozycja (fałszywka ZA jadącym autem)
+  confirm_modes: [night]     # poczekalnia tylko w nocy: w dzień fałszywek już nie ma, a kosztowała czułość
   confirm_gap_frames: 2      # dopuszczalna przerwa w poczekalni (kogut ma fazy zgaszone)
   amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
   amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
   night_red_min_purity: 0.45  # w nocy czerwony tylko z wyraźnym rytmem (tylne lampy / STOP migają bez rytmu)…
+  red_min_crest: 1.8         # czerwony tylko jako impuls (szczyt/średnia jasności); tylna lampa świeci stale
+                             # i bywa zasłaniana (1.1–1.5), koguty wozu strażackiego 2.0–4.2
   night_red_wigwag_r: -0.35   # …albo naprzemienny z inną lampą (korelacja poniżej) lub wielobłysk
   pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
   profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
@@ -245,6 +248,15 @@ beacon_a:
       mv_single_flash_factor: 0.2 # odizolowane mignięcie (brak kolejnego przez mv_isolated_after_s) -> mnożnik
       mv_isolated_after_s: 0.8    # po tylu sekundach bez 2. błysku mignięcie uznajemy za pojedyncze
       mv_first_flash_score: [0.5, 0.75]  # rytm 1. i 2. błysku, zanim znana jest częstotliwość (szybka reakcja)
+    flash_hold:             # [flash-hold] pamięć wyniku toru: rośnie z każdym błyskiem, zanika między nimi
+      fh_enabled: true            # (zasłonięta / nieregularna lampa: jedno słabe okno FFT nie zeruje toru)
+      fh_modes: [day, dusk]       # w dzień lampy są wyblakłe i FFT zawodzi; w nocy rytm jest czysty, a pamięć
+                                  # podbijała neony/światła (nocne nagrania bez koguta: 18.5% -> 36% klatek z alarmem)
+      fh_arm: 0.3                 # pamięć działa dopiero po tym, jak tor raz miał taki wynik (= min_frame_prob)
+      fh_step: 0.25               # każde nowe zapalenie: pamięć += step * (cap - pamięć)
+      fh_cap: 0.7                 # górna granica pamięci (pewniejsze wyniki tylko z rytmu / FFT)
+      fh_decay_per_s: 0.35        # zanik pamięci między błyskami (1/s); lampa 1.5 Hz utrzymuje ~0.36
+      fh_gap_s: 1.0               # tyle bez zapalenia = lampa przestała migać -> pamięć znika od razu
     white:                  # [white-flash] białe, prześwietlone błyski (dzień, odległość, kompresja)
       white_enabled: true
       white_modes: [day, dusk]    # tryby oświetlenia z białymi błyskami; w nocy (night) to reflektory –

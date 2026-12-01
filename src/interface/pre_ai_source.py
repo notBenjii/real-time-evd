@@ -120,25 +120,29 @@ class PreAIBeaconSource(BeaconSource):
         if packet is None:                            # brak błysku albo pewność klatki < min_frame_prob
             ran = self.stats.stage2_frames > analysed  # tracker pracował w tej klatce (bramka otwarta)
             focus = self._focus_candidates(frame_id, w, h) if ran and self.focus_rois else []
-            return self._confirm(self._color_rules(focus, self.pipeline.scene.mode, w), frame_id, timestamp_s)
+            mode = self.pipeline.scene.mode
+            return self._confirm(self._color_rules(focus, mode, w), frame_id, timestamp_s, mode)
         extra = {"frame_probability": packet.frame_probability, "light_mode": packet.light_mode,
                  "active_event_id": packet.active_event_id}
         cands = self._roof_only([track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra)
                                  for t in packet.tracks if self._keep(t, self.params["min_track_prob"])],
                                 packet.light_mode)
-        return self._confirm(self._color_rules(cands, packet.light_mode, w), frame_id, timestamp_s)
+        return self._confirm(self._color_rules(cands, packet.light_mode, w), frame_id, timestamp_s, packet.light_mode)
 
-    def _confirm(self, cands: list[BeaconCandidate], frame_id: int, t: float) -> list[BeaconCandidate]:
+    def _confirm(self, cands: list[BeaconCandidate], frame_id: int, t: float,
+                 light_mode: str = "night") -> list[BeaconCandidate]:
         """Poczekalnia przed kaskadą/YOLO: nowy tor czeka beacon_a.confirm_s i musi przez ten czas przechodzić
         wszystkie filtry Pre-AI (przerwa najwyżej confirm_gap_frames klatek). Tor, który w poczekalni zniknął
-        albo odpadł (fałszywka po 1. mignięciu), wypada z kolejki, zanim YOLO go zobaczy."""
+        albo odpadł (fałszywka po 1. mignięciu), wypada z kolejki, zanim YOLO go zobaczy.
+        Tylko w trybach confirm_modes (noc): w dzień fałszywek po roof_only i min_flashes już nie ma,
+        a poczekalnia kosztowała czułość (wóz strażacki 73% -> 57% klatek z alarmem)."""
         wait, gap = self.params["confirm_s"], self.params["confirm_gap_frames"]
         self.pending = {tid: v for tid, v in self.pending.items() if frame_id - v[1] <= gap}
         out = []
         for c in cands:
             since = self.pending.get(c.track_id, (t, frame_id))[0]
             self.pending[c.track_id] = (since, frame_id)
-            if t - since >= wait:
+            if t - since >= wait or light_mode not in self.params["confirm_modes"]:
                 out.append(c)
         return out
 
@@ -148,7 +152,10 @@ class PreAIBeaconSource(BeaconSource):
         - amber: lawety, kierunkowskazy, latarnie sodowe; sam nie jest kogutem uprzywilejowanym –
           zostaje tylko przy niebieskim/czerwonym kandydacie w promieniu amber_near_frac x szerokość,
         - red w nocy: tylne lampy i STOP aut (LED PWM, zasłanianie) migają bez rytmu – wymagamy czystości
-          widmowej >= night_red_min_purity albo wielobłysku / naprzemienności z inną lampą (wig-wag).
+          widmowej >= night_red_min_purity albo wielobłysku / naprzemienności z inną lampą (wig-wag),
+        - red zawsze: błysk koguta to impuls (crest_factor = szczyt/średnia >= red_min_crest), a tylna lampa
+          świeci cały czas i tylko chwilami jest zasłaniana (crest ~1.1–1.5). Pomiar na wozie strażackim:
+          koguty 2.0–4.2, tylne lampy aut 1.1–1.5.
         """
         p = self.params
         colored = [c for c in cands if c.features.color in ("blue", "red")]
@@ -163,6 +170,8 @@ class PreAIBeaconSource(BeaconSource):
             rhythmic = (f.flicker_score or 0.0) >= p["night_red_min_purity"] or f.get("is_multi_flash") \
                 or (f.get("wigwag_corr") or 0.0) < p["night_red_wigwag_r"]
             if f.color == "red" and light_mode == "night" and not rhythmic:
+                continue
+            if f.color == "red" and (f.get("crest_factor") or 0.0) < p["red_min_crest"]:
                 continue
             kept.append(c)
         return kept
