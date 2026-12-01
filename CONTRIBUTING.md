@@ -2,6 +2,9 @@
 
 ## Gałęzie i PR
 - `main` **zawsze działa**: przed scaleniem przechodzą `python -m pytest -q` i `bash scripts/offline_smoke_test.sh`.
+  Sprawdza to automatycznie **CI** (GitHub Actions, `.github/workflows/tests.yml`) na każdym PR –
+  nie scalamy PR z czerwonym CI. Smoke test używa nocnego filmu syntetycznego i wymaga alarmu
+  przy domyślnym configu (wykrywa regresje części A i kaskady).
 - Pracujemy na gałęziach per osoba/funkcja: `feat/detector`, `feat/frontend`, `feat/pre-ai`, `fix/...`.
 - Scalanie tylko przez pull request z krótkim opisem: *co*, *dlaczego*, *jak przetestować*.
 - Commit po każdym zakończonym kroku, opis po polsku w trybie „co zrobiono”.

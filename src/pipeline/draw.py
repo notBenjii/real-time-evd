@@ -41,6 +41,47 @@ def draw_candidates(frame: np.ndarray, decisions: list[Decision], cfg: dict[str,
             rect(frame, d.candidate.box, tuple(cfg["colors"]["candidate"]), 1, d.zone.value)
 
 
+# Tryb „wyjaśnij” (output.draw.explain): co system uważa za kogut i dlaczego.
+SHORT_REASONS = {"cechy: NO": "cechy migania", "suppress": "sygnalizator", "UNSURE: brak pojazdu": "brak pojazdu",
+                 "YES: weto detektora": "weto: brak pojazdu", "brak koguta (require_lightbar)": "brak koguta",
+                 "brak pojazdu (fallback niedozwolony)": "brak pojazdu (dzień)", "filtr LED/PWM": "filtr LED"}
+
+
+def explain_color(d: Decision, colors: dict[str, Any]) -> tuple:
+    """Czerwony = alarm, żółty = odrzucony po weryfikacji, szary = odrzucony od razu (cechy)."""
+    if d.alarm:
+        return tuple(colors["explain_alarm"])
+    return tuple(colors["explain_no"] if d.zone.value == "NO" else colors["explain_rejected"])
+
+
+def explain_label(d: Decision) -> str:
+    """Np. „0.62 blue 3.8Hz -> brak koguta” albo „0.91 red 4.0Hz -> KOGUT”."""
+    f = d.candidate.features
+    hz = f"{f.frequency_hz:.1f}Hz" if f.frequency_hz else "?Hz"
+    verdict = "KOGUT" if d.alarm else SHORT_REASONS.get(d.reason, d.reason)[:22]
+    return f"{d.feature_score:.2f} {f.color or '?'} {hz} -> {verdict}"
+
+
+def draw_explained(frame: np.ndarray, decisions: list[Decision], cfg: dict[str, Any]) -> None:
+    """Każdy kandydat części A z kolorem werdyktu, pewnością, kolorem światła, Hz i powodem."""
+    for d in sorted(decisions, key=lambda x: x.alarm):          # alarmy rysowane na wierzchu
+        box = d.candidate.box.expand(0.3, 0.3, 0.3, 0.3)       # trochę większa – widać samą plamę
+        rect(frame, box, explain_color(d, cfg["colors"]), 2 if d.alarm else 1, explain_label(d))
+
+
+def draw_explain_legend(frame: np.ndarray, cfg: dict[str, Any]) -> None:
+    """Legenda trybu „wyjaśnij” w prawym górnym rogu."""
+    c = cfg["colors"]
+    items = [("KOGUT – alarm", c["explain_alarm"]), ("odrzucony po weryfikacji", c["explain_rejected"]),
+             ("odrzucony: cechy migania", c["explain_no"]), ("model kogutów (lightbar)", c["lightbar"])]
+    x0, y0 = frame.shape[1] - 250, 40
+    cv2.rectangle(frame, (x0 - 8, y0 - 6), (frame.shape[1] - 6, y0 + 22 * len(items)), (0, 0, 0), -1)
+    for i, (text, color) in enumerate(items):
+        y = y0 + 22 * i
+        cv2.rectangle(frame, (x0, y + 2), (x0 + 14, y + 14), tuple(color), -1)
+        cv2.putText(frame, text, (x0 + 22, y + 14), FONT, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+
+
 def draw_vehicles(frame: np.ndarray, vehicles: list[EmergencyVehicle], cfg: dict[str, Any]) -> None:
     """Alarmy: pojazd (gruba czerwona ramka) + kogut."""
     for v in vehicles:
@@ -83,11 +124,17 @@ def annotate(frame: np.ndarray, result: FrameResult, decisions: list[Decision],
     """Rysuje wszystko NA klatce (bez kopii) i ją zwraca."""
     if cfg["show_mask"]:
         draw_mask(frame, result.debug.get("static_mask"), tuple(cfg["colors"]["mask"]))
-    draw_detections(frame, detections, roles, cfg)
-    if cfg["show_candidates"]:
+    explain = cfg.get("explain", False)
+    draw_detections(frame, detections, roles, {**cfg, "show_classes": cfg["show_classes"] + ["lightbar"]}
+                    if explain else cfg)
+    if explain:
+        draw_explained(frame, decisions, cfg)
+    elif cfg["show_candidates"]:
         draw_candidates(frame, decisions, cfg)
     draw_vehicles(frame, result.vehicles, cfg)
     draw_status(frame, result, fps)
     if result.emergency_active and cfg["alarm_banner"]:
         draw_alarm_banner(frame)
+    if explain:
+        draw_explain_legend(frame, cfg)
     return frame

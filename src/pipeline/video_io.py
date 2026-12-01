@@ -6,7 +6,8 @@ Odczyt:
   `ffmpeg -hwaccel` przez pipe; zawsze fallback do programowego,
 - od razu skalowanie do rozdzielczości ROBOCZEJ (nigdy powiększanie), 10-bit -> 8-bit BGR,
   obrót z metadanych, czas z PTS (zmienny FPS).
-Zapis: koder sprzętowy z listy w configu, fallback libx264.
+Zapis: koder sprzętowy z listy w configu, fallback libx264; kodowanie w OSOBNYM wątku
+(kolejka max `output.video_queue_size` klatek) – główna pętla tylko oddaje klatkę.
 """
 from __future__ import annotations
 
@@ -270,7 +271,13 @@ def _add_stream(container: Any, codec: str, fps: float, width: int, height: int,
 
 
 class VideoWriter:
-    """Zapis klatek BGR do MP4 (H.264): pierwszy działający koder z `output.video_codecs`."""
+    """Zapis klatek BGR do MP4 (H.264): pierwszy działający koder z `output.video_codecs`.
+
+    write() tylko wkłada klatkę do kolejki; konwersję kolorów i kodowanie robi wątek w tle
+    (pkt 11 specyfikacji: dekodowanie, przetwarzanie i zapis w osobnych wątkach). Pełna kolejka
+    = pętla czeka (żadna klatka nie ginie). Klatki NIE wolno potem modyfikować (OutputWriter
+    oddaje własną kopię z adnotacjami).
+    """
 
     def __init__(self, path: Path, fps: float, width: int, height: int, output_cfg: dict[str, Any]) -> None:
         width, height = width - width % 2, height - height % 2
@@ -280,18 +287,50 @@ class VideoWriter:
             raise RuntimeError(f"Żaden koder z output.video_codecs nie działa: {output_cfg['video_codecs']}")
         self.container = av.open(str(path), mode="w", options={"movflags": "+faststart"})
         self.stream = _add_stream(self.container, codec, fps, width, height, output_cfg)
-        self.codec, self.encode_s = codec, 0.0
-        log.info("Koder wideo wyjściowego: %s (%dx%d)", codec, width, height)
+        self.codec, self.encode_s = codec, 0.0        # encode_s = czas pracy wątku kodera
+        self.queue: queue.Queue = queue.Queue(maxsize=output_cfg["video_queue_size"])
+        self.error: BaseException | None = None
+        self.thread = threading.Thread(target=self._encode_loop, name="video-writer", daemon=True)
+        self.thread.start()
+        log.info("Koder wideo wyjściowego: %s (%dx%d, w osobnym wątku)", codec, width, height)
 
     def write(self, frame: np.ndarray) -> None:
-        start = time.perf_counter()
-        frame = frame[: self.stream.height, : self.stream.width]
-        self.container.mux(self.stream.encode(av.VideoFrame.from_ndarray(frame, format="bgr24")))
-        self.encode_s += time.perf_counter() - start
+        """Oddaje klatkę do zakodowania (czeka tylko, gdy kolejka jest pełna)."""
+        self._raise_if_failed()
+        self.queue.put(frame)
 
     def close(self) -> None:
-        self.container.mux(self.stream.encode(None))   # opróżnienie bufora kodera
-        self.container.close()
+        """Koduje resztę kolejki, opróżnia koder i zamyka plik."""
+        self.queue.put(None)
+        self.thread.join()
+        self._raise_if_failed()
+
+    def _encode_loop(self) -> None:
+        """Wątek kodera: klatki z kolejki -> H.264 -> MP4; None = koniec."""
+        finished = False                                   # czy odebrano już znacznik końca (None)
+        try:
+            while (frame := self.queue.get()) is not None:
+                start = time.perf_counter()
+                frame = frame[: self.stream.height, : self.stream.width]
+                self.container.mux(self.stream.encode(av.VideoFrame.from_ndarray(frame, format="bgr24")))
+                self.encode_s += time.perf_counter() - start
+            finished = True
+            self.container.mux(self.stream.encode(None))   # opróżnienie bufora kodera
+        except BaseException as exc:                       # noqa: BLE001 – zgłaszamy w wątku głównym
+            self.error = exc
+            if not finished:
+                self._drain()
+        finally:
+            self.container.close()
+
+    def _drain(self) -> None:
+        """Po błędzie odbiera resztę kolejki, żeby write()/close() się nie zablokowały."""
+        while self.queue.get() is not None:
+            pass
+
+    def _raise_if_failed(self) -> None:
+        if self.error is not None:
+            raise RuntimeError(f"Błąd kodowania wideo ({self.codec}): {self.error}") from self.error
 
 
 class JsonlWriter:

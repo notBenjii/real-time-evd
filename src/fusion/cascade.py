@@ -107,7 +107,8 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
         cand.box, cfg["cascade"]["fallback_box"], ctx.frame_w, ctx.frame_h)
 
     parts = ConfidenceParts(score, vehicle.confidence if vehicle else None,
-                            lightbar_found=lightbar is not None, siren_heard=ctx.siren_heard)
+                            lightbar_found=lightbar is not None, siren_heard=ctx.siren_heard,
+                            lightbar_score=lightbar.confidence if lightbar else None)
     return Decision(cand, zone, score, alarm=True, reason=f"{zone.value}: alarm",
                     vehicle_box=vehicle_box, vehicle_detected=vehicle is not None,
                     lightbar_box=lightbar.box if lightbar else cand.box,
