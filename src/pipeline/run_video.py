@@ -3,8 +3,15 @@
 Ta sama logika co przy wywołaniu z pętli części A (src/api.py) – tutaj tylko pętla.
 Służy do testów, frontendu i jako zapas, gdy części A jeszcze nie ma (domyślnie atrapa).
 
+Tryby (--mode):
+  benchmark (domyślny) – bez podglądu, maksymalna szybkość; OFICJALNY pomiar FPS
+  live      – okno podglądu (spacja = pauza, q = wyjście), --pace realtime|max; plik też zapisywany
+  replay    – odtwarza wynik z outputs/<przebieg>/ (plan B na demo)
+
 CLI:
   python -m src.pipeline.run_video videos/film.mp4
+  python -m src.pipeline.run_video videos/film.mp4 --mode live --pace realtime
+  python -m src.pipeline.run_video outputs/film_20261201-120000 --mode replay      # albo: latest
   python -m src.pipeline.run_video videos/film.mp4 --device GPU --no-video
   python -m src.pipeline.run_video videos/film.mp4 --set cascade.veto_enabled=true --set temporal.on_delay_s=0.2
 """
@@ -23,6 +30,7 @@ from src.api import EmergencyVerifier, OutputWriter, RunSummary, create_detector
 from src.config import load_config, merge_overrides
 from src.inference.vehicle_detector import VehicleDetector
 from src.interface.beacon_source import create_beacon_source
+from src.pipeline.live_view import FrameSlot, Pacer, RunControl, replay, run_with_viewer
 from src.pipeline.timing import StageTimer
 from src.pipeline.video_io import VideoReader
 from src.types import FrameResult
@@ -38,9 +46,14 @@ __all__ = ["process_video", "RunSummary", "FrameCallback"]
 def process_video(video_path: str | Path, config: dict[str, Any], on_frame: FrameCallback | None = None,
                   overrides: dict[str, Any] | None = None, output_dir: Path | None = None,
                   max_frames: int | None = None, detector: VehicleDetector | None = None,
-                  annotate_preview: bool = False) -> RunSummary:
-    """Przetwarza cały film i zapisuje wyniki. Zwraca ścieżki i statystyki."""
+                  annotate_preview: bool = False, mode: str = "benchmark", pace: str = "max",
+                  control: RunControl | None = None) -> RunSummary:
+    """Przetwarza cały film i zapisuje wyniki. Zwraca ścieżki i statystyki.
+
+    `control` (pauza/stop z okna) i `pace` (realtime/max) są dla trybu live.
+    """
     config = merge_overrides(config, overrides)
+    pacer = Pacer(pace)
     reader = VideoReader(video_path, config["video"])
     source = create_beacon_source(config)
     source.reset()
@@ -54,6 +67,9 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
         for frame_id, timestamp_s, frame in reader:
             if max_frames is not None and frame_id >= max_frames:
                 break
+            if control is not None and not control.wait_if_paused():
+                break
+            pacer.wait(timestamp_s, control.paused_s if control else 0.0)
             verifier.static_mask.update(frame, frame_id)   # maska gotowa, zanim BeaconSource jej użyje
             with beacon_timer.stage("1_beacon"):
                 candidates = source.get_candidates(frame, frame_id, timestamp_s)
@@ -63,7 +79,9 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
                 on_frame(frame_id, reader.info.frame_count, annotated, result)
     finally:
         reader.close()
-    return writer.close(_merge_stats(verifier, beacon_timer, reader, config), time.perf_counter() - start)
+    stats = _merge_stats(verifier, beacon_timer, reader, config)
+    stats.update({"mode": mode, "pace": pace})
+    return writer.close(stats, time.perf_counter() - start)
 
 
 def _merge_stats(verifier: EmergencyVerifier, beacon_timer: StageTimer, reader: VideoReader,
@@ -107,7 +125,10 @@ def device_overrides(config: dict[str, Any], devices: list[str] | None) -> dict[
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Wykrywanie aktywnych pojazdów uprzywilejowanych na MP4.",
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    parser.add_argument("video", type=Path, help="ścieżka do pliku MP4")
+    parser.add_argument("video", type=Path, help="plik MP4 (replay: katalog przebiegu albo 'latest')")
+    parser.add_argument("--mode", choices=["benchmark", "live", "replay"], default="benchmark")
+    parser.add_argument("--pace", choices=["realtime", "max"], default="realtime",
+                        help="tryb live: tempo nagrania (realtime) albo jak najszybciej (max)")
     parser.add_argument("--config", type=Path, default=None, help="inny plik konfiguracji")
     parser.add_argument("--device", action="append", default=None, metavar="URZĄDZENIE|MODEL=URZĄDZENIE",
                         help="CPU / GPU / NPU / AUTO dla wszystkich modeli albo np. lightbar_model=NPU")
@@ -123,12 +144,41 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = build_parser().parse_args()
     overrides = parse_overrides(args.set)
+    if args.mode == "replay":
+        replay(latest_run() if str(args.video) == "latest" else args.video)
+        return
     config = load_config(args.config)
     overrides.update(device_overrides(config, args.device))
     if args.no_video:
         overrides["output.write_video"] = False
-    process_video(args.video, config, overrides=overrides, output_dir=args.out,
-                  max_frames=args.max_frames)
+    if args.mode == "benchmark":
+        process_video(args.video, config, overrides=overrides, output_dir=args.out, max_frames=args.max_frames)
+        return
+    run_live(args.video, config, overrides, args.out, args.max_frames, args.pace)
+
+
+def run_live(video: Path, config: dict[str, Any], overrides: dict[str, Any], out: Path | None,
+             max_frames: int | None, pace: str) -> RunSummary:
+    """Tryb live: pipeline w wątku roboczym, okno pokazuje najnowszą gotową klatkę."""
+    def work(slot: FrameSlot, control: RunControl) -> RunSummary:
+        return process_video(video, config, overrides=overrides, output_dir=out, max_frames=max_frames,
+                             annotate_preview=True, mode="live", pace=pace, control=control,
+                             on_frame=lambda _fid, _total, annotated, _res: slot.put(annotated))
+    return run_with_viewer(work, f"live: {video.name} ({pace})")
+
+
+def latest_run() -> Path:
+    """Najnowszy katalog przebiegu z wideo w outputs/."""
+    from src.config import resolve_path
+    runs = sorted((p.parent for p in resolve_path(config_output_dir()).glob("*/annotated.mp4")),
+                  key=lambda p: p.stat().st_mtime)
+    if not runs:
+        raise SystemExit("Brak przebiegów z wideo w outputs/")
+    return runs[-1]
+
+
+def config_output_dir() -> str:
+    return load_config()["output"]["dir"]
 
 
 if __name__ == "__main__":

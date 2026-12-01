@@ -2,7 +2,7 @@
 # Zakaz: ultralytics, torch, sklearn w runtime.
 openvino>=2025.0
 av>=14.0
-opencv-python-headless>=4.10
+opencv-python>=4.10   # z GUI: okno trybu live (cv2.imshow); bez GUI -> fallback ffplay
 numpy>=1.26,<3
 pyyaml>=6.0
 streamlit>=1.40

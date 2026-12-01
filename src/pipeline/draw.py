@@ -57,6 +57,16 @@ def draw_mask(frame: np.ndarray, mask: Any, color: tuple) -> None:
     cv2.drawContours(frame, contours, -1, color, 1, cv2.LINE_AA)
 
 
+def draw_alarm_banner(frame: np.ndarray) -> None:
+    """Duży znacznik EMERGENCY przy alarmie (widoczny z daleka na prezentacji)."""
+    h, w = frame.shape[:2]
+    scale = max(0.8, h / 500)
+    (tw, th), _ = cv2.getTextSize("EMERGENCY", FONT, scale, max(2, int(scale * 2)))
+    x, y = (w - tw) // 2, 30 + th + 16
+    cv2.rectangle(frame, (x - 14, y - th - 12), (x + tw + 14, y + 12), (0, 0, 200), -1)
+    cv2.putText(frame, "EMERGENCY", (x, y), FONT, scale, (255, 255, 255), max(2, int(scale * 2)), cv2.LINE_AA)
+
+
 def draw_status(frame: np.ndarray, result: FrameResult, fps: float) -> None:
     """Pasek u góry: FPS całego pipeline'u + stan alarmu."""
     cv2.rectangle(frame, (0, 0), (frame.shape[1], 30), (0, 0, 0), -1)
@@ -78,4 +88,6 @@ def annotate(frame: np.ndarray, result: FrameResult, decisions: list[Decision],
         draw_candidates(frame, decisions, cfg)
     draw_vehicles(frame, result.vehicles, cfg)
     draw_status(frame, result, fps)
+    if result.emergency_active and cfg["alarm_banner"]:
+        draw_alarm_banner(frame)
     return frame

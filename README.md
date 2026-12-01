@@ -49,8 +49,21 @@ work_height` (domyślnie 1920x1080; mniejszych nie powiększamy). JSONL ma ramki
 wideo wyjściowe jest w rozdzielczości roboczej. Progi przestrzenne w configu są podane dla 1080p
 i skalowane funkcją `px()`. Dekodowanie: `video.decode` = auto / hw / sw (backend w logu i stats.json).
 
-Opcje CLI: `--device CPU|GPU|NPU|AUTO`, `--no-video` (czysty pomiar FPS), `--max-frames N`,
-`--set klucz=wartość` (np. `--set temporal.on_delay_s=0.2`).
+**Tryby (`--mode`):**
+
+| tryb | do czego | |
+|---|---|---|
+| `benchmark` (domyślny) | **oficjalny pomiar FPS**: bez podglądu, maksymalna szybkość | wideo + JSONL + stats.json |
+| `live` | demo: okno podglądu (spacja = pauza, q = wyjście), `--pace realtime\|max` | plik też zapisywany |
+| `replay` | plan B na demo: odtwarza `outputs/<przebieg>/annotated.mp4` (albo `latest`) | |
+
+```bash
+python -m src.pipeline.run_video videos/film.mp4 --mode live --pace realtime
+python -m src.pipeline.run_video latest --mode replay
+```
+
+Opcje CLI: `--device GPU` (wszystkie modele) albo `--device vehicle_model=GPU --device lightbar_model=NPU`,
+`--no-video`, `--max-frames N`, `--set klucz=wartość` (np. `--set temporal.on_delay_s=0.2`).
 
 ## Architektura (kaskada)
 

@@ -209,6 +209,7 @@ output:
     show_candidates: true
     show_rejected: false
     show_mask: true         # zarys maski statycznej (OSD, maska auta)
+    alarm_banner: true      # duży napis EMERGENCY przy alarmie
     show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
     colors:                 # BGR per rola
       vehicle: [0, 200, 0]

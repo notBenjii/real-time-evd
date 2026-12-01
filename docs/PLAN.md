@@ -19,16 +19,21 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   `hard_negative_dashcam` (LED-y, migające sygnalizatory, OSD, wycieraczki) – osobny wiersz KPI.
   Podgląd maski statycznej we frontendzie (`static_mask.png` w katalogu przebiegu).
 
-## Klasy modelu
-- Docelowo DWIE klasy: `0 siren_vehicle` (tylko pojazd z WIDOCZNYM kogutem), `1 lightbar`
-  (kogut włączony LUB wyłączony – miganie ocenia część A).
-- Wariant zapasowy tylko w configu: pojazdy z COCO + `lightbar` z naszego modelu
-  (`detector.extra_models`, `cascade.require_lightbar: true`).
-- Teraz: tymczasowo COCO (car/bus/truck → vehicle, traffic_light → suppress).
+- ✅ Tryby `run_video.py --mode benchmark|live|replay` (+ `--pace realtime|max`), duży znacznik EMERGENCY
 
-## Dane (Mac) – kolejność
-1. ⏳ `python -m src.data.download --info` (klucz w `.env`) → wersje i dokładne nazwy klas
-   → uzupełnić `data/class_map.yaml` (TODO-sy, `version: null`).
+## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
+- `vehicle_model` → `siren_vehicle` (pełna klatka + wycinki), `lightbar_model` → `lightbar`
+  (TYLKO ciasne wycinki ROI). Osobne ścieżki, urządzenia, progi (config: `detector.models`).
+- Teraz: `vehicle_model` = tymczasowo COCO (car/bus/truck, traffic_light → suppress),
+  `lightbar_model` wyłączony do czasu treningu.
+- Później (opcjonalnie): pseudo-etykiety brakującej klasy + audyt → wspólny model 2-klasowy.
+
+## Dane (Mac) – kolejność (narzędzia ✅, dane ⏳)
+Źródła: night_vehicles (vehicle/train), jjmxm_beacons + emergency2_sirens (lightbar/train),
+smarttraffic_test (vehicle/test). Kolejność:
+`download` → `remap` → `audit_dataset` → `merge --model` → `dedup` (automatycznie w train) →
+`check_labels --merged` → `train --model ... --trial` → `train` → `export --model` → `benchmark_devices`.
+1. ⏳ Wersje zbiorów (`version: null` w `data/class_map.yaml`) – do ustalenia przed pobraniem.
 2. Pobranie → `src.data.remap` (klasa nieopisana = błąd) → **audyt**:
    `scripts/audit_dataset.py` (siatki 10x10 miniatur z ID ramek i pytaniem kontrolnym)
    → `data/bad_boxes/<źródło>.txt` → `src.data.merge` (usuwa złe ramki / całe zdjęcia).
