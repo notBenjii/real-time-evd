@@ -10,11 +10,9 @@ __pycache__/
 .env
 .env.*
 
-# IDE (wspólne ustawienia projektu zostają, osobiste nie)
-.idea/workspace.xml
-.idea/shelf/
-.idea/dbnavigator.xml
-.idea/dataSources*
+# IDE i narzędzia (ustawienia lokalne każdej osoby – poza gitem)
+.idea/
+.claude/
 .DS_Store
 
 # Duże pliki – poza gitem, skąd je wziąć: README.md
