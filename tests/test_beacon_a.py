@@ -467,3 +467,11 @@ def test_confirm_queue_drops_short_lived_tracks():
     gap = CFG["beacon_a"]["confirm_gap_frames"]
     assert src._confirm([], 3, wait + 0.05) == []                # zniknął…
     assert src._confirm([c], 4 + gap, wait + 0.2) == []          # …i wrócił po przerwie: czeka od nowa
+
+
+def test_confirm_queue_only_at_night():
+    """W dzień poczekalnia nie opóźnia kandydata (fałszywek już nie ma, a kosztowała czułość)."""
+    src = PreAIBeaconSource(CFG)
+    c = _cand("blue", 100)
+    assert src._confirm([c], 0, 0.0, "day") == [c]
+    assert src._confirm([_cand("red", 300)], 0, 0.0, "night") == []

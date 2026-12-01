@@ -78,6 +78,7 @@ beacon_a:
   confirm_s: 0.2             # poczekalnia: nowy kandydat idzie do kaskady/YOLO dopiero, gdy jego tor przez tyle
                              # sekund przechodzi filtry Pre-AI; zniknie/odpadnie wcześniej = YOLO go nie widzi
   max_missed_s: 0.2          # tor niewidziany dłużej = nieaktualna pozycja (fałszywka ZA jadącym autem)
+  confirm_modes: [night]     # poczekalnia tylko w nocy: w dzień fałszywek już nie ma, a kosztowała czułość
   confirm_gap_frames: 2      # dopuszczalna przerwa w poczekalni (kogut ma fazy zgaszone)
   amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
   amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
