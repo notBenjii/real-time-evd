@@ -1,518 +1,72 @@
 # =============================================================================
-# real-time-evd – WSZYSTKIE parametry pipeline'u.
-# Zasady: czasy zawsze w SEKUNDACH (przeliczane na klatki wg FPS filmu),
-# ramki zawsze w pikselach [x_min, y_min, x_max, y_max].
-# Kod nigdy nie zakłada numerów klas – tylko nazwy i role z sekcji `classes`.
+# W skrócie: za co odpowiada ten plik i z czym się łączy
+# -----------------------------------------------------------------------------
+# Wszystkie USTAWIENIA programu w jednym miejscu. Zmieniasz liczbę tutaj
+# i program działa inaczej – bez dotykania kodu Pythona.
+# Czyta go src/config.py; każda sekcja trafia do innego pliku:
+#   video    → src/detect.py + src/video.py   (rozmiar klatek)
+#   lights   → src/lights.py                  (wykrywanie migających świateł)
+#   vehicles → src/vehicles.py + src/detect.py (model YOLO i szukanie pojazdu pod światłem)
+#   alarm    → src/detect.py                  (jak długo trzymać alarm)
+#   output   → src/detect.py + aplikacja      (gdzie zapisywać wyniki)
+#
+# Format YAML: „nazwa: wartość”; wcięcie (2 spacje) = „to należy do sekcji wyżej”;
+# [a, b] = lista; {a: 1} = mała grupa par; # = komentarz (program go ignoruje).
+# Jednostki: czasy w sekundach (_s), rozmiary w pikselach (_px), częstotliwości w Hz.
 # =============================================================================
 
-# --- Wideo: rozdzielczość robocza i dekodowanie --------------------------------
 video:
-  work_width: 1920          # klatka robocza = min(oryginał, to), proporcje zachowane,
-  work_height: 1080         # NIGDY nie powiększamy całej klatki (4K -> 1080p, 360p zostaje 360p)
-  reference_height: 1080    # progi przestrzenne w [px] w configu są podane dla 1080p
-                            # i skalowane do wysokości klatki roboczej funkcją px()
-  decode: "auto"            # auto (sprzętowe, jeśli się da) / hw (wymuś, z ostrzeżeniem) / sw
-  hw_device: "auto"         # auto / vaapi (Intel, Linux) / videotoolbox (Mac) / qsv
-  ffmpeg_fallback: true     # gdy PyAV nie ma sprzętowego dekodera: systemowy ffmpeg -hwaccel przez pipe
-  queue_size: 3             # dekodowanie w osobnym wątku, max tyle klatek w kolejce
-  low_fps_threshold: 20     # poniżej: częstotliwość migania mało wiarygodna (ostrzeżenie)
+  work_width: 1280            # filmy szersze (np. Full HD 1920) zmniejszamy do 1280 px – szybciej, a wystarczająco dokładnie
 
-# --- Maska statyczna (kamery samochodowe): obszary, których nie analizujemy ---------
-static_mask:
-  enabled: true
-  bottom_fraction: 0.08     # dolny pas kadru (maska auta, deska) – ułamek wysokości
-  rects: []                 # dodatkowe prostokąty [x0, y0, x1, y1] jako ułamki kadru (0–1)
-  auto_osd:                 # automatyczne wykrywanie OSD (data/godzina/prędkość)
-    enabled: true
-    max_analysis_s: 5.0     # najdłużej tyle sekund od początku filmu
-    sample_every_s: 0.2     # co ile analizujemy klatkę
-    min_moving_samples: 10  # tyle próbek z ruchem sceny wystarczy do decyzji
-    analysis_height: 270    # analiza na zmniejszonej klatce
-    static_diff: 8          # zmiana jasności poniżej = piksel nieruchomy
-    min_scene_motion: 0.05  # min. ułamek zmienionych pikseli, by próbka się liczyła (auto jedzie)
-    edge_threshold: 60      # siła krawędzi (Laplasjan) typowa dla tekstu OSD
-    min_edge_ratio: 0.6     # piksel jest krawędzią w >= 60% próbek
-    min_stable_ratio: 0.9   # ...i nieruchomy w >= 90% próbek
-    border_fraction: 0.3    # OSD szukamy tylko w górnych/dolnych 30% kadru
-    min_area_fraction: 0.0005
-    max_area_fraction: 0.08 # większe bloki to nie OSD
-    margin_fraction: 0.15   # zapas wokół bloku tekstu
+lights:                       # --- migające światła (src/lights.py) ---
+  analysis_width: 640         # do szukania świateł klatkę zmniejszamy jeszcze bardziej (640 px szerokości)
+  band_top: 0.15              # analizujemy tylko poziomy pas obrazu: od 15% wysokości (pomijamy niebo)…
+  band_bottom: 0.72           # …do 72% (pomijamy maskę własnego auta na dole kadru)
+  hue:                        # ODCIENIE kolorów lamp w skali 0–180 (tak liczy OpenCV: 0 = czerwony, 60 = zielony, 120 = niebieski)
+    blue: [[107, 135]]        # niebieski; poniżej 107 to już błękit nieba – celowo pomijamy
+    red: [[0, 10], [170, 180]]  # czerwony leży na „zawinięciu” koła kolorów, więc ma dwa przedziały
+    amber: [[12, 24]]         # pomarańczowy (lawety, pojazdy drogowe)
+  core_min_value: 245         # „rdzeń” lampy: piksel prawie maksymalnie jasny (skala 0–255)…
+  core_max_saturation: 45     # …i prawie biały (mało koloru) – tak wygląda środek świecącej diody na nagraniu
+  core_radius_px: 7           # w jakiej odległości od rdzenia szukamy kolorowej poświaty
+  halo_min_saturation: 110    # „poświata”: kolor musi być dość intensywny (nasycenie 0–255)…
+  halo_min_value: 130         # …i dość jasny
+  strong_min_saturation: 190  # „silny kolor” bez białego środka (np. w dzień): bardzo intensywny…
+  strong_min_value: 200       # …i bardzo jasny
+  min_area: 4                 # najmniejsza plamka (szerokość × wysokość w pikselach)
+  max_area_fraction: 0.02     # największa plamka: 2% obrazu (większe to niebo, dach, reklama)
+  match_distance_px: 18       # o ile pikseli lampa może się przesunąć między klatkami i nadal być „tą samą”
+  history_s: 0.9              # ile ostatnich sekund jasności pamiętamy dla każdej lampy
+  max_dark_s: 0.6             # po tylu sekundach bez lampy zapominamy ją (kogut ma krótkie przerwy między błyskami)
+  min_hz: 2.0                 # kogut miga co najmniej 2 razy na sekundę (kierunkowskaz ~1.5 – za wolno)…
+  max_hz: 12.0                # …i nie częściej niż 12 razy na sekundę
+  strobe_band_hz: [2.2, 8.0]  # pasmo, w którym liczymy „czystość rytmu” migania
+  fft_max_resolution_hz: 1.2  # „czystość rytmu” liczymy dopiero, gdy historia jest wystarczająco długa
+  halo_value_range:           # jasność poświaty (0–255): od której wartości lampa jest „podejrzanie ciemna”, a od której „w pełni jasna”
+    blue: [100, 125]          # niebieskie diody na nagraniach wychodzą ciemniej
+    red: [140, 175]           # czerwony lakier odbija ~136, świecąca lampa ~180–220
+    amber: [140, 175]
+  isolation: [0.12, 0.30]     # lampa to samotna plamka; gdy dookoła jest więcej niż 12% tego koloru – kara (pełna przy +30%)
+  lamp_size_px: [2.5, 5.0]    # plamki mniejsze niż 5 px są mniej wiarygodne (pełna kara poniżej 2.5 px)
+  red_min_core_share: 0.2     # czerwona plamka z białym rdzeniem w mniej niż 20% klatek = raczej lakier…
+  red_without_core_factor: 0.25  # …jej wynik mnożymy przez 0.25
+  min_score: 0.3              # od jakiej pewności (0–1) światło trafia do sprawdzenia modelem YOLO
 
-# --- Skąd biorą się kandydaci (część A) --------------------------------------
-beacon:
-  # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
-  # np. "src.interface.pre_ai_source:PreAIBeaconSource".
-  source: "src.interface.pre_ai_source:PreAIBeaconSource"   # część A (Pre-AI); atrapa: src.interface.mock_beacon:MockBeaconSource
+vehicles:                     # --- model YOLO (src/vehicles.py) i decyzja o alarmie (src/detect.py) ---
+  model_xml: models/yolo11n_coco_openvino/yolo11n.xml   # plik modelu (tworzy go scripts/export_model.py)
+  device: CPU                 # na czym liczyć: CPU (procesor), GPU (karta graficzna), NPU albo AUTO
+  input_size: 640             # model dostaje obraz 640×640 pikseli
+  min_confidence: 0.25        # pojazdy z pewnością poniżej 25% pomijamy
+  nms_iou: 0.45               # jak bardzo ramki muszą się nakładać, żeby uznać je za ten sam pojazd
+  classes: {2: car, 5: bus, 7: truck}   # które rodzaje obiektów są pojazdami (numery nadali twórcy YOLO)
+  check_every_s: 0.5          # YOLO uruchamiamy najwyżej 2 razy na sekundę (i tylko gdy coś miga)
+  guess_without_model:        # gdy nie ma pliku modelu: zgadujemy prostokąt pojazdu pod światłem
+    width: 4.0                # szerokość = 4 × szerokość światła
+    height: 5.0               # wysokość = 5 × szerokość światła
+    confidence: 0.7           # i dajemy mu umowną pewność 0.7
 
-# Parametry atrapy części A (src/interface/mock_beacon.py)
-beacon_mock:
-  min_value: 200            # minimalna jasność V (HSV, 0–255) piksela światła
-  min_saturation: 120       # minimalne nasycenie S – odcina białe latarnie/niebo
-  min_blob_area_px: 270     # [px² przy 1080p] mniejsze plamy to szum
-  max_blob_area_frac: 0.05  # większe plamy (ułamek klatki) to np. odbicia słońca
-  max_candidates: 10        # ile najlepszych kandydatów zwracamy na klatkę
-  morph_kernel_px: 15       # [px przy 1080p] domknięcie morfologiczne, łączy fragmenty koguta
-  track_center_dist_frac: 1.0   # tracker plam: max odległość środków (x przekątna plamy)
-  max_off_s: 0.6            # tor żyje tyle bez plamy (faza „zgaszony” migania)
-  history_s: 2.0            # okno liczenia zapaleń
-  min_onsets: 2             # kandydat dopiero od 2. zapalenia (stałe światła odpadają)
-  score_onsets: 3           # tyle zapaleń w oknie = score 1
-  focus_threshold_factor: 0.75  # w focus_rois (dach znanego pojazdu) progi min_value i
-                                # min_saturation mnożone przez to – czulej w dzień
+alarm:
+  hold_s: 1.0                 # po ostatnim potwierdzeniu alarm trwa jeszcze 1 s (żeby nie migał w rytm koguta)
 
-# --- Część A: Pre-AI (src/beacon_a) przez adapter src/interface/pre_ai_source.py ---------
-# Piksele w pre_ai dotyczą klatki ROBOCZEJ Pre-AI (szersze niż 854 px -> proc_width).
-beacon_a:
-  min_frame_prob: 0.3       # Pre-AI oddaje tory od tej pewności klatki (jego domyślne 0.8 to za późno
-                            # dla kaskady – niepewne przypadki rozstrzyga u nas YOLO); = feature_classifier.low
-  min_track_prob: 0.1       # słabsze tory pomijamy (szum)
-  skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
-  focus_track_prob: 0.05    # w focus_rois (dach pewnego pojazdu) tory od tej pewności, nawet gdy
-                            # pewność klatki < min_frame_prob
-  pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
-  profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
-  debug:                    # tylko run_standalone.py --save-debug
-    every_n_frames: 5       # tryb peaks: co tyle klatek zapis klatki zdarzenia
-    jpeg_quality: 90
-    queue_size: 64          # kolejka do wątku zapisu (producent czeka, gdy pełna)
-    grid_min_value: 0.005   # komórki mapy 9x16 poniżej nie są rysowane
-    grid_alpha: [0.20, 0.40]    # przezroczystość komórki: bazowa + przyrost * prob
-    font_scale_ref_width: 1920  # skala napisów względem szerokości klatki
-    min_font_scale: 0.45
-    wigwag_label_r: -0.35   # etykieta [WW] poniżej tej korelacji
-    alert_prob: 0.8         # pasek statusu na czerwono od tej pewności
-    colors:                 # BGR
-      blue: [255, 140, 0]
-      red: [40, 40, 255]
-      amber: [0, 170, 255]
-      reflection: [150, 150, 150]
-      roi: [0, 255, 0]
-      grid: [190, 190, 190]
-      band: [255, 255, 0]
-      text: [255, 255, 255]
-      label_bg: [20, 20, 20]
-  pre_ai:
-    decode:
-      max_native_width_no_scale: 854  # węższe filmy bez skalowania
-      proc_width: 640       # szersze -> skalowane do tej szerokości (proporcje zachowane)
-      interpolation: "AREA" # swscale; AREA zachowuje małe, jasne diody
-      roi_y0: 0.15          # pas analizy: odcina niebo...
-      roi_y1: 0.72          # ...i maskę własnego auta
-    gate:                   # Etap 1: skoki nadmiaru koloru vs klatka t-k
-      base_fps: 30.0        # FPS, dla którego podano history_offset_base (i domyślny FPS)
-      history_offset_base: 3
-      hold_seconds: 0.6     # podtrzymanie Etapu 2 w ciemnych przerwach stroboskopu
-      gate_jump_thr: 55     # min. wzrost nadmiaru koloru (0–255)
-      gate_v_min: 150       # piksel musi być jasny (max(B,G,R))
-      gate_min_px_abs: 6
-      gate_min_px_frac: 4.0e-5
-    lighting:               # tryb noc / zmierzch / dzień z mean_luma
-      luma_night: 65.0
-      luma_day: 95.0        # pochmurny dzień (luma ~130) = dzień, nie zmierzch
-      luma_hysteresis: 6.0
-      luma_ema_alpha: 0.15
-    hue:                    # OpenCV H: 0–180
-      blue_hue: [107, 135]  # < 107 = cyjan nieba
-      red_hue: [[0, 10], [170, 180]]
-      amber_hue: [12, 24]
-    hsv_dusk:               # wartości bazowe (zmierzch)
-      core_v_min: 245       # prześwietlony rdzeń diody
-      core_s_max: 45
-      halo_s_min: 110       # nasycona poświata
-      halo_v_min: 130
-      strong_s_min: 190     # silna plama bez rdzenia
-      strong_v_min: 200
-      min_blob_area: 4
-    hsv_night:              # noc: latarnie i reflektory się rozlewają -> ostrzej
-      night_core_v_min: 252
-      night_core_s_max: 35
-      night_halo_s_min: 140
-      night_halo_v_min: 150
-      night_strong_s_min: 215
-      night_strong_v_min: 225
-      night_min_blob_area: 6
-    hsv_day:                # dzień: małe, nasycone plamy bez białego rdzenia
-      day_strong_s_min: 160
-      day_strong_v_min: 170
-      day_min_blob_area: 2
-      day_blue_halo_s_min: 80     # niebieska poświata PRZY białym rdzeniu (LED na białym dachu w dzień)
-      day_blue_strong_s_min: 160 # NIE obniżać: plamy nieba (bez rdzenia) wracają jako FP
-      day_blue_min_blob_area: 2   # uwaga: domknięcie blob_join_px i tak daje pole >= 9 px
-    blobs:
-      core_dilate_px: 7     # promień szukania poświaty wokół rdzenia
-      blob_join_px: 3       # domknięcie fragmentów plamy
-      max_blob_area_frac: 0.02
-      min_max_blob_area_px: 64
-      max_blob_aspect: 8.0  # dłuższe = krawędzie znaków, pasy
-      max_dets_per_color: 24
-      iso_ring_min_px: 6    # pierścień do pomiaru izolacji poświaty
-      iso_ring_mult: 2.0
-    ego:                    # ruch własny kamery (cv2.phaseCorrelate)
-      ego_motion: true
-      ego_downscale: 2
-      ego_min_response: 0.05
-      ego_max_shift_frac: 0.15
-      ego_deadzone_px: 1.5  # mniejsze przesunięcie = 0 (auto przejeżdża przez statyczny kadr)
-    tracking:
-      track_window_s: 0.9   # bufor jasności toru (~27 klatek przy 30 FPS, okno FFT)
-      track_window_min_frames: 8
-      track_max_miss_s: 0.6
-      track_miss_grace_s: 0.25  # po tylu sekundach ciemności prob zaczyna wygasać
-      max_tracks: 32
-      gate_radius_min: 18.0 # bramka dopasowania [px roboczych]
-      gate_radius_size_mult: 1.5
-      gate_radius_vel_mult: 0.5
-      gate_radius_ego_mult: 0.25
-      coast_decay: 0.85     # wygaszanie prędkości w ciemnej fazie
-      track_ema_alpha: 0.3
-      velocity_ema_alpha: 0.5
-      sample_box_mult: 0.75 # okno próbkowania jasności względem rozmiaru plamy
-      sample_box_min_px: 3
-    signal:                 # Frequency & Flicker Analyzer
-      min_series_len: 4
-      signal_min_range: 0.05
-      edge_hi: 0.6          # histereza zboczy (ułamek zakresu)
-      edge_lo: 0.3
-      edge_mid: 0.45
-      fft_max_resolution_hz: 1.2  # FFT dopiero, gdy fps/n <= tyle (krótsze okno: 1.5 Hz wygląda jak 1.9 Hz)
-      fft_min_nfft: 64      # zero-padding
-      fft_peak_halfwidth_bins: 1.5
-      fft_band_hz: [2.2, 8.0]   # pasmo stroboskopu dla czystości widmowej
-      snr_max: 99.0
-      multiflash_crest: 3.5     # double/triple flash: wysoki crest factor...
-      multiflash_env_hz: [2.0, 8.5]   # ...i obwiednia paczek w tym zakresie
-      burst_gap_s: 0.12
-      burst_gap_min_frames: 2
-    frequency:              # profil częstotliwości
-      freq_steady_hz: 0.7   # poniżej: stałe światło (słońce, STOP)
-      freq_turn_band_hz: [1.2, 1.8]   # kierunkowskazy / awaryjne
-      freq_slow_score: 0.3
-      freq_turn_score: {blue: 0.7, red: 0.25, amber: 0.1}
-      freq_strobe_min_hz: 2.0
-      freq_near_strobe_score: 0.6
-      freq_strobe_max_hz: 12.0
-      freq_alias_score: 0.7
-    scoring:                # track_prob
-      purity_strobe: 0.45   # powyżej ufamy fft_hz
-      purity_floor: 0.30    # poniżej: płaskie widmo (słońce przez drzewa)
-      purity_span: 0.30
-      purity_min_factor: 0.15
-      purity_warmup_factor: 0.6
-      maturity_window_frac: 0.5
-      maturity_single_hit: 0.35
-      quality_base: 0.35
-      quality_weights: {crest: 0.35, saturation: 0.30, motion: 0.20, core: 0.15}
-      crest_norm: [1.2, 2.5]
-      saturation_norm: [110.0, 220.0]
-      motion_min_scale_px: 4.0
-      motion_size_mult: 0.5
-      motion_prior: 0.3
-      steady_duty: 0.9      # świeci prawie cały czas -> kara
-      steady_penalty: 0.3
-      iso_bg_ok: 0.12       # izolacja poświaty (niebo, dach, karoseria)
-      iso_bg_span: 0.30
-      iso_min_factor: 0.1
-      halo_v_blue: [100.0, 125.0]   # jasność poświaty: lampa świeci, lakier odbija
-      halo_v_warm: [140.0, 175.0]
-      halo_v_min_factor: 0.15
-      small_blob_px: [2.5, 5.0]     # mniejsze plamy: statystyka niepewna (kompresja)
-      small_blob_min_factor: 0.3
-      red_lowsnr_snr: 2.2         # czerwony bez rdzenia i z SNR poniżej = lakier/odblask...
-      red_core_min_ratio: 0.2     # ...(rdzeń w < 20% obserwacji)
-      red_lowsnr_penalty: 0.25    # ...mnożnik track_prob
-    relations:              # belka dachowa, wig-wag, odbicia
-      pulsing_min_hz: 0.7
-      pearson_min_len: 10
-      pair_max_dy_frac: 0.03
-      pair_max_dx_frac: 0.15
-      pair_dx_size_mult: 10.0
-      pair_vel_tol_px: 2.0
-      pair_vel_rel: 0.5
-      pair_hz_tol: 0.7      # jeden sterownik -> ta sama częstotliwość
-      pair_hz_rel: 0.25
-      pair_min_abs_corr: 0.45
-      pair_min_snr: 1.0     # para tylko, gdy choć jeden tor ma rytm (2.0 rozbija belkę karetki)
-      lightbar_bonus: 0.35
-      wigwag_r: -0.35       # korelacja poniżej = przeciwfaza
-      wigwag_span: 0.4
-      wigwag_bonus: 0.6
-      wigwag_min_base: 0.3
-      refl_min_dy_frac: 0.08  # odbicie wyraźnie niżej (lampy w zderzaku są bliżej)
-      refl_max_dx_frac: 0.04
-      refl_dx_size_mult: 2.0
-      refl_hz_tol: 0.6
-      refl_hz_rel: 0.2
-      refl_corr_min: 0.6
-      refl_max_brightness_ratio: 1.0  # odbicie ciemniejsze od źródła (V poświaty)
-    aggregation:            # frame_probability i mapa 9x16
-      dark_frame_factor: 0.75   # waga toru, gdy jego światło jest akurat zgaszone
-      grid_decay: 0.80
-      grid_neighbor_factor: 0.5
-      grid_min_prob: 0.02
-      group_top_k: 3
-      blue_red_min_prob: 0.3
-      blue_red_bonus: 0.3
-      amber_weight: 0.5     # pomarańczowy sam nie przekracza progu – tylko podbija
-      color_frame_weight: {blue: 1.0, red: 1.0, amber: 1.0}   # red<1 gubi karetkę, blue>1 wzmacnia niebo
-    output:                 # zdarzenia, pakiety, ROI dla modelu
-      prob_threshold: 0.8   # karetka 0.92 vs słońce w drzewach 0.79 (nasze nagrania)
-      event_gap_s: 1.0
-      snapshot_min_prob: 0.05
-      ai_crop_min_side_px: 640
-      roi_track_min_prob: 0.3
-      roi_cluster_frac: 0.45
-      roi_min_light_px: 2.0
-      roi_pad_x_bw: 0.25
-      roi_pad_x_s: 1.5
-      roi_pad_up_bh: 0.5
-      roi_pad_up_h: 0.01
-      roi_pad_down_bw: 1.2  # pojazd jest POD kogutem
-      roi_pad_down_s: 4.0
-      roi_pad_down_h: 0.03
-      roi_light_top_margin: 0.5
-    session:                # PreAISession
-      buffer_size: 3
-      poll_timeout_s: 0.25
-      stop_timeout_s: 5.0
-
-  profiles:                 # nakładki na pre_ai (te same grupy); wybór: beacon_a.profile albo --profile
-    cctv:                   # nieruchoma kamera uliczna, dzień / zachmurzenie: wcześniejsze wykrycie z daleka
-      ego: {ego_motion: false}          # statyczny kadr – ruch innych aut zaburzał phaseCorrelate
-      lighting: {luma_day: 100.0}       # szary asfalt zaniża średnią jasność
-      gate: {gate_jump_thr: 22, gate_v_min: 110, gate_min_px_abs: 2}    # małe, dalekie błyski
-      hue: {blue_hue: [92, 138]}        # niebieskie LED w dziennym balansie bieli wpadają w błękit
-      hsv_dusk: {halo_s_min: 75, halo_v_min: 110}
-      hsv_day: {day_strong_s_min: 100, day_strong_v_min: 145, day_min_blob_area: 1,
-                day_blue_halo_s_min: 75, day_blue_strong_s_min: 100, day_blue_min_blob_area: 1}
-      scoring: {small_blob_px: [1.0, 3.0], halo_v_blue: [80.0, 115.0]}
-      signal: {fft_max_resolution_hz: 3.0}   # FFT od 10 próbek @30 FPS (szybciej, mniej dokładnie)
-      output: {prob_threshold: 0.45}
-      # UWAGA: na nagraniach z kamery samochodowej ten profil daje masę fałszywych alarmów
-
-# --- Role klas -------------------------------------------------------------------
-# Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
-# DOMYŚLNY wariant docelowy: dwa modele jednoklasowe (patrz detector.models):
-#   vehicle: [siren_vehicle]   lightbar: [lightbar]   suppress: []
-# TERAZ (tymczasowo, dopóki nie ma naszego modelu pojazdów): COCO car/bus/truck + traffic_light.
-classes:
-  roles:
-    vehicle: [car, bus, truck]   # dają box_2d pojazdu
-    lightbar: [lightbar]         # dają lightbar_box_2d (z lightbar_model, gdy włączony)
-    suppress: [traffic_light]    # kandydat w takiej ramce = odrzucony
-
-# --- Detektory YOLO (OpenVINO) – niezależne modele ----------------------------------
-# Każdy model: własny plik, urządzenie, progi, rozmiar wejścia i wycinek wokół koguta.
-#   imgsz_full: null  -> model NIE działa na pełnej klatce (tylko na wycinkach ROI)
-#   imgsz_roi:  null  -> model NIE działa na wycinkach
-# Zmiana wariantu = tylko ten plik (np. wspólny model 2-klasowy: jeden wpis z names {0:…, 1:…}).
-detector:
-  num_requests: 4           # równoległe żądania w AsyncInferQueue (na model)
-  performance_hint: "LATENCY"   # LATENCY / THROUGHPUT
-  verify_interval_s: 0.5    # wynik YOLO dla danego tracka ważny przez tyle sekund
-  models:
-    vehicle_model:          # pojazd z kogutem
-      enabled: true
-      # DOCELOWO: model_xml: "models/vehicle/vehicle_fp16/best.xml", num_model_classes: 1,
-      #           names: {0: siren_vehicle}
-      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
-      num_model_classes: 80 # ile klas ma model (sprawdzane przy starcie i w check_env)
-      names: {2: car, 5: bus, 7: truck, 9: traffic_light}   # id spoza listy są ignorowane
-      device: "CPU"         # CPU / GPU / NPU / AUTO
-      device_full: null     # osobne urządzenie dla pełnej klatki (np. GPU) – liczy równolegle
-                            # z CPU (full_frame.async_inference); null = jak `device`
-      conf_threshold: 0.25
-      nms_iou_threshold: 0.45
-      imgsz_full: 640
-      imgsz_roi: 320
-      roi:                  # wycinek wokół koguta, w wielokrotnościach jego rozmiaru
-        min_roi_fraction: 0.15  # nie mniejszy niż 15% wysokości klatki; mały wycinek jest
-                                # POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka)
-        expand_left: 3.0
-        expand_right: 3.0
-        expand_up: 1.0
-        expand_down: 6.0    # pojazd jest POD kogutem
-    lightbar_model:         # sam kogut (włączony LUB wyłączony) – TYLKO na wycinkach ROI
-      enabled: false        # włącz po wytrenowaniu (python -m src.train.train --model lightbar)
-      model_xml: "models/lightbar/lightbar_fp16/best.xml"
-      num_model_classes: 1
-      names: {0: lightbar}
-      device: "CPU"
-      conf_threshold: 0.3
-      nms_iou_threshold: 0.45
-      imgsz_full: null
-      imgsz_roi: 384        # taki sam jak przy treningu na wycinkach (train.lightbar.imgsz)
-      roi:                  # ciasny wycinek wokół koguta
-        min_roi_fraction: 0.06
-        expand_left: 1.5
-        expand_right: 1.5
-        expand_up: 1.5
-        expand_down: 1.5
-
-# --- Ścieżka „pojazd najpierw” (src/fusion/full_frame.py) ---------------------------
-# Rzadka detekcja YOLO na PEŁNEJ klatce: ratuje czułość w dzień i przy dalekich pojazdach
-# (górne części pojazdów -> BeaconSource.focus_rois) i oszczędza detect_roi dla znanych pojazdów.
-full_frame:
-  interval_s: 0.25          # co tyle sekund YOLO na pełnej klatce; 0 = ścieżka wyłączona
-  async_inference: true     # wynik odbierany w NASTĘPNEJ klatce – sieć liczy w tle (wyższy FPS)
-  max_age_s: 0.5            # wynik ważny tyle sekund (kamera i pojazdy się ruszają)
-  skip_roi_for_known: true  # kogut na dachu znanego pojazdu -> bez YOLO na wycinku
-                            # (nie działa, gdy włączony jest model tylko-ROI, np. lightbar_model)
-  focus_rois: true          # przekazuj BeaconSource górne części pojazdów
-  focus_top_fraction: 0.4   # górne 40% ramki pojazdu (+ match.margin_above_frac nad nią)
-
-# --- Tracker IoU --------------------------------------------------------------
-tracker:
-  iou_threshold: 0.2        # minimalne IoU, żeby uznać to samo
-  center_dist_frac: 1.5     # albo środki bliżej niż 1.5x przekątna (małe plamy)
-  max_age_s: 0.7            # track bez dopasowania dłużej niż tyle znika
-
-# --- Klasyfikator cech (strefy NO / UNSURE / YES) ----------------------------
-feature_classifier:
-  mode: "rules"             # "rules" (reguły poniżej) lub "model" (ONNX/OpenVINO)
-  model_xml: "models/feature_classifier/feature_classifier.xml"
-  low: 0.3                  # score < low  -> NO
-  high: 0.8                 # score >= high -> YES, pomiędzy -> UNSURE
-  led_filter:               # LED-y / PWM (reklamy, światła dzienne, wyświetlacze) – po weryfikacji YOLO
-    enabled: true           # działa, gdy przy plamie NIE ma koguta (rola lightbar) ORAZ:
-    low_in_vehicle_frac: 0.5  # plama w dolnej połowie ramki pojazdu, LUB
-    min_pwm_hz: 10.0        # bardzo szybkie miganie (tylko gdy mierzalne przy danym FPS), LUB
-    max_regularity: 0.4     # nieregularne miganie (flicker_score poniżej)
-    factor: 0.3             # mnożnik score; 0 = od razu odrzucenie
-  low_fps_regularity_weight: 0.5   # przy FPS < video.low_fps_threshold: waga regularności migania
-                                   # (flicker_score) zamiast niewiarygodnej częstotliwości
-  # Reguły: każda mnoży score przez `factor`, jeśli WSZYSTKIE warunki są spełnione.
-  # Brak cechy (None) = reguła pomijana. Pozycja y_frac: 0 = góra klatki, 1 = dół.
-  rules:
-    - name: "kierunkowskaz"
-      color: [amber]
-      frequency_hz: [1.0, 2.2]
-      min_y_frac: 0.55
-      factor: 0.3
-    - name: "swiatlo_stopu"
-      color: [red]
-      max_flicker_score: 0.2
-      factor: 0.4
-    - name: "typowy_kogut"
-      color: [blue, red, amber, white]
-      frequency_hz: [2.0, 8.0]
-      factor: 1.3
-
-# --- Dopasowanie kandydat <-> pojazd ------------------------------------------
-match:
-  top_fraction: 0.4         # kandydat musi leżeć w górnych 40% ramki pojazdu
-  margin_above_frac: 0.25   # ...albo nad nią, maks. 25% wysokości pojazdu
-  margin_side_frac: 0.05    # tolerancja w poziomie (ułamek szerokości)
-  lightbar_margin_frac: 0.5 # plama pasuje do wykrytego koguta także z poświatą (ułamek rozmiaru plamy)
-
-# --- Kaskada decyzyjna ---------------------------------------------------------
-cascade:
-  verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
-  require_lightbar: false   # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
-  veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
-  fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
-    enabled: true
-    only_in_light_modes: [night]    # tryb oświetlenia z części A; w dzień pojazd musi być wykryty
-                                    # (zmierzch odpada: dzienne nagrania bywają ocenione jako „dusk”)
-    allow_unknown_light_mode: true  # źródło bez trybu oświetlenia (np. atrapa) -> fallback wolno
-    width_mult: 4.0         # szerokość pojazdu = 4x szerokość koguta
-    height_mult: 5.0        # wysokość = 5x szerokość koguta (kogut płaski)
-
-# --- Confidence końcowy -------------------------------------------------------
-confidence:
-  function: "product"       # nazwa funkcji z src/fusion/confidence.py
-  fallback_confidence_mult: 0.7   # zamiast pewności YOLO, gdy pojazdu nie wykryto
-  lightbar_bonus: 0.1       # + gdy wykryto klasę z roli lightbar
-  audio_bonus: 0.1          # + gdy audio słyszy syrenę
-
-# --- Wygładzanie w czasie (histereza per track) --------------------------------
-temporal:
-  on_delay_s: 0.1           # tyle potwierdzeń z rzędu, by włączyć alarm (MAŁE!)
-  off_delay_s: 1.0          # tyle bez potwierdzenia, by wyłączyć (kogut ma przerwy)
-  lightbar_memory_s: 0.5    # lightbar_box = suma ramek migających świateł z tego okna
-  group_iou: 0.3            # plamy z pojazdami o takim IoU = jeden pojazd w wyniku
-  box_smoothing:            # stabilne ramki pojazdów (src/fusion/box_smoother.py), JSONL i wideo
-    enabled: true
-    time_constant_s: 0.15   # EMA ramki i pewności; 0 = bez wygładzania (większe = gładsze, wolniejsze)
-    match_iou: 0.3          # ten sam pojazd co w poprzedniej klatce (albo kogut w jego ramce)
-    prefer_detected_s: 1.0  # tyle po ramce z YOLO ramka szacowana z koguta jej nie nadpisuje
-    full_frame_iou: 0.3     # świeża detekcja pełnoklatkowa o takim IoU poprawia pozycję pojazdu
-
-# --- Audio (opcjonalnie) ------------------------------------------------------
-audio:
-  enabled: false
-  model_xml: "models/yamnet/yamnet.xml"
-  window_s: 1.0
-  siren_threshold: 0.5
-  low_delta: 0.1            # o tyle obniżamy próg `low`, gdy słychać syrenę
-  high_delta: 0.15          # o tyle obniżamy próg `high`
-
-# --- Wyjście ------------------------------------------------------------------
 output:
-  dir: "outputs"
-  write_video: true
-  video_codecs:             # próbowane po kolei; pierwszy działający wygrywa
-    - h264_videotoolbox     # Mac (sprzętowy)
-    - h264_qsv              # Intel Quick Sync (jeśli PyAV go ma)
-    - libx264               # programowy – zawsze dostępny
-  video_preset: "veryfast"  # dla libx264
-  crf: 23                   # dla libx264
-  hw_bitrate: 8000000       # dla koderów sprzętowych [bit/s]
-  fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
-  jsonl_buffer_lines: 200
-  debug_jsonl: true         # debug.jsonl: dla każdej klatki z kandydatami powód decyzji
-                            # (strefa, reguły, źródło YOLO, alarm) – strojenie i wytłumaczalność
-  draw:
-    show_candidates: true
-    show_rejected: false
-    show_mask: true         # zarys maski statycznej (OSD, maska auta)
-    alarm_banner: true      # duży napis EMERGENCY przy alarmie
-    show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
-    colors:                 # BGR per rola
-      vehicle: [0, 200, 0]
-      alarm: [0, 0, 255]
-      lightbar: [0, 200, 255]
-      suppress: [200, 200, 200]
-      candidate: [255, 150, 0]
-      mask: [255, 0, 255]
-
-# --- Ewaluacja KPI (scripts/eval_video.py, scripts/label_intervals.py) ------------
-evaluation:
-  boundary_tolerance_s: 0.0 # klatki tak blisko granic przedziału nie liczą się do P/R/F1
-                            # (niepewność ręcznego oznaczania); 0 = ściśle jak w regulaminie
-  label_seek_s: 1.0         # label_intervals: skok klawiszami j / l
-
-# --- Ścieżki --------------------------------------------------------------------
-paths:
-  videos: "videos"
-  labels: "labels"
-  models: "models"
-
-# --- Trening (tylko Mac; runtime tego nie czyta) ------------------------------------
-train:
-  device: "mps"
-  trial_epochs: 3           # --trial: próbny przebieg z pomiarem czasu epoki
-  common:                   # parametry Ultralytics wspólne dla obu modeli
-    epochs: 60
-    batch: 16
-    patience: 15
-    fliplr: 0.5
-    mosaic: 1.0
-    workers: 4
-  vehicle:
-    data: "datasets/vehicle/data.yaml"
-    weights: "models/yolo11n.pt"   # start od wag COCO; przy dotrenowaniu: nasze best.pt
-    imgsz: 640              # nie mniej – koguty i dalekie pojazdy są małe
-    project: "runs/vehicle"
-  lightbar:
-    data: "datasets/lightbar_roi/data.yaml"   # wycinki wokół kogutów (src/data/make_roi_dataset.py)
-    source_data: "datasets/lightbar"           # pełne zdjęcia, z których robimy wycinki
-    weights: "models/yolo11n.pt"
-    imgsz: 384              # = detector.models.lightbar_model.imgsz_roi
-    project: "runs/lightbar"
-    roi_dataset:            # wycinki symulują wycinki z runtime (detector.models.lightbar_model.roi)
-      crops_per_box: 3
-      blob_scale: [0.3, 1.0]    # migająca plama = fragment koguta (ułamek jego szerokości)
-      shift_frac: 0.3           # losowe przesunięcie plamy względem koguta
-      negatives_per_image: 1    # wycinki bez koguta (tło)
-      min_visible: 0.4          # ramka w wycinku, jeśli widać >= 40% jej pola
-      seed: 0
+  dir: outputs                # folder na wyniki (każda analiza dostaje swój podfolder)

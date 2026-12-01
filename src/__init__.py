@@ -1,9 +1,14 @@
-"""Pakiet real-time-evd (część B).
+# =============================================================================
+# W skrócie: za co odpowiada ten plik i z czym się łączy
+# -----------------------------------------------------------------------------
+# Plik __init__.py mówi Pythonowi: „folder src/ to paczka kodu – można z niej
+# importować” (np. „from src.detect import process_video”). Uruchamia się raz,
+# zanim jakikolwiek plik z src/ zostanie użyty.
+# =============================================================================
 
-Wyłączamy telemetrię OpenVINO, zanim cokolwiek zaimportuje openvino: pipeline ma działać
-OFFLINE, a telemetria wysyła dane do sieci w procesie potomnym (który przy okazji ponownie
-uruchamia skrypty bez `if __name__ == "__main__"`).
-"""
-import os
+import os                                # dostęp do ustawień systemu operacyjnego
 
+# Wyłączamy wysyłanie statystyk użycia przez OpenVINO (telemetrię) – program ma
+# działać całkowicie OFFLINE, bez łączenia się z internetem.
+# Musi to być ustawione, ZANIM ktokolwiek zaimportuje openvino – dlatego jest tutaj.
 os.environ.setdefault("OPENVINO_TELEMETRY_OPTOUT", "1")

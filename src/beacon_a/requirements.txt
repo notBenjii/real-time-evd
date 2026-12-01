@@ -1,6 +1,0 @@
-av>=12
-numpy>=1.26
-# opencv-python (a nie -headless): jeśli w tym samym środowisku jest pakiet zespołu,
-# który ciągnie opencv-python, obie wersje naraz nadpisują sobie moduł cv2.
-# W czystym środowisku serwerowym można użyć opencv-python-headless.
-opencv-python>=4.8
