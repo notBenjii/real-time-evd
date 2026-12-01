@@ -105,7 +105,10 @@ klatka -> BeaconSource (część A) -> tracker IoU -> klasyfikator cech: NO / UN
 
 „pojazd najpierw” (co full_frame.interval_s): YOLO na pełnej klatce -> górne części pojazdów
           -> BeaconSource.focus_rois (czulsze progi, ratuje dzień) + pominięcie YOLO na wycinku,
-             gdy kogut leży na dachu znanego pojazdu
+             gdy kogut leży na dachu znanego pojazdu; asynchronicznie (sieć liczy w tle),
+             najlepiej na osobnym urządzeniu: detector.models.vehicle_model.device_full: GPU
+stabilne ramki: EMA ramki per pojazd (temporal.box_smoothing), ramka z YOLO ma pierwszeństwo
+             przed szacowaną z koguta, świeża detekcja pełnoklatkowa poprawia pozycję
 ```
 
 **debug.jsonl** (`output.debug_jsonl`): dla każdej klatki z kandydatami i każdego kandydata –
