@@ -1,0 +1,111 @@
+"""Atrapa części A: prosta heurystyka „jasne + nasycone + zmienia się między klatkami”.
+
+Służy tylko do testowania całego pipeline'u bez kodu kolegów.
+Wypełnia cechy color, brightness i blob_area; pozostałe zostają None.
+
+Uruchom: python -m src.interface.mock_beacon videos/film.mp4
+"""
+from __future__ import annotations
+
+import logging
+import sys
+from typing import Any
+
+import cv2
+import numpy as np
+
+from src.interface.beacon_source import BeaconSource
+from src.types import BeaconCandidate, BeaconFeatures, Box
+
+log = logging.getLogger(__name__)
+
+
+def hue_to_color(hue: float) -> str:
+    """Zamienia odcień HSV (OpenCV: 0–179) na nazwę koloru koguta."""
+    if hue < 10 or hue >= 160:
+        return "red"
+    if hue < 30:
+        return "amber"
+    if 90 <= hue < 135:
+        return "blue"
+    return "other"
+
+
+class MockBeaconSource(BeaconSource):
+    """Szuka jasnych, nasyconych plam, których jasność zmieniła się od poprzedniej klatki."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        super().__init__(config)
+        self.params = config["beacon_mock"]
+        size = self.params["morph_kernel_px"]
+        self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        self.prev_value: np.ndarray | None = None
+
+    def reset(self) -> None:
+        self.prev_value = None
+
+    def get_candidates(self, frame: np.ndarray, frame_id: int,
+                       timestamp_s: float) -> list[BeaconCandidate]:
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        value = hsv[:, :, 2]
+        diff = self._frame_diff(value)
+        mask = self._light_mask(hsv, diff)
+        candidates = self._blobs_to_candidates(mask, hsv, diff, frame_id)
+        return candidates[: self.params["max_candidates"]]
+
+    def _frame_diff(self, value: np.ndarray) -> np.ndarray:
+        """Bezwzględna zmiana jasności względem poprzedniej klatki (pierwsza klatka = zera)."""
+        diff = np.zeros_like(value) if self.prev_value is None else cv2.absdiff(value, self.prev_value)
+        self.prev_value = value
+        return diff
+
+    def _light_mask(self, hsv: np.ndarray, diff: np.ndarray) -> np.ndarray:
+        """Maska pikseli: jasne I nasycone I migające."""
+        p = self.params
+        bright = cv2.inRange(hsv, (0, p["min_saturation"], p["min_value"]), (179, 255, 255))
+        changing = (diff >= p["min_frame_diff"]).astype(np.uint8) * 255
+        # Rozszerzamy maskę zmian, bo zmienia się głównie brzeg plamy, a chcemy całą plamę.
+        changing = cv2.dilate(changing, self.kernel)
+        mask = cv2.bitwise_and(bright, changing)
+        return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self.kernel)
+
+    def _blobs_to_candidates(self, mask: np.ndarray, hsv: np.ndarray, diff: np.ndarray,
+                             frame_id: int) -> list[BeaconCandidate]:
+        """Spójne składowe maski -> kandydaci, posortowani malejąco po score."""
+        p = self.params
+        max_area = p["max_blob_area_frac"] * mask.shape[0] * mask.shape[1]
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        result = []
+        for i in range(1, count):
+            x, y, w, h, area = stats[i]
+            if p["min_blob_area_px"] <= area <= max_area:
+                result.append(self._make_candidate(labels[y:y + h, x:x + w] == i, hsv[y:y + h, x:x + w],
+                                                   diff[y:y + h, x:x + w], Box.from_xywh(x, y, w, h),
+                                                   frame_id, float(area)))
+        return sorted(result, key=lambda c: c.score, reverse=True)
+
+    def _make_candidate(self, blob: np.ndarray, hsv_crop: np.ndarray, diff_crop: np.ndarray,
+                        box: Box, frame_id: int, area: float) -> BeaconCandidate:
+        """Liczy cechy jednej plamy."""
+        hue = float(np.median(hsv_crop[:, :, 0][blob]))
+        brightness = float(hsv_crop[:, :, 2][blob].mean()) / 255.0
+        score = min(1.0, float(diff_crop[blob].mean()) / self.params["score_diff_scale"])
+        features = BeaconFeatures(color=hue_to_color(hue), brightness=brightness, blob_area=area)
+        return BeaconCandidate(frame_id=frame_id, box=box, score=score, features=features)
+
+
+if __name__ == "__main__":
+    from src.config import load_config
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if len(sys.argv) < 2:
+        sys.exit("Użycie: python -m src.interface.mock_beacon <film.mp4>")
+    source = MockBeaconSource(load_config())
+    cap = cv2.VideoCapture(sys.argv[1])
+    frame_id = 0
+    while (ok_frame := cap.read())[0] and frame_id < 300:
+        cands = source.get_candidates(ok_frame[1], frame_id, 0.0)
+        if cands:
+            log.info("klatka %d: %d kandydatów, najlepszy %s score=%.2f %s", frame_id, len(cands),
+                     cands[0].box.to_list(), cands[0].score, cands[0].features.color)
+        frame_id += 1
