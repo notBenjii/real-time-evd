@@ -57,3 +57,27 @@ w `process()`; kandydaci leżący w masce i tak są przez nas odrzucani).
 Atrapa `src/interface/mock_beacon.py` robi to wszystko w uproszczeniu – można podejrzeć.
 
 Szybki test: `python -m pytest -q` oraz `python -m src.pipeline.run_video videos/synthetic.mp4`.
+
+## Pre-AI (`feat/pre-ai`) – deterministyczny detektor kogutów, zero ML
+
+Moduł PyAV + OpenCV + NumPy: dekodowanie, bramka pikselowa, tracking plam Core+Halo z kompensacją
+ruchu kamery, analiza migotania (półokresy + FFT/czystość widmowa, wielobłyski), belka dachowa /
+wig-wag, tłumienie odbić, tryby dzień/zmierzch/noc. Oddaje w RAM `CandidatePacket`
+(kwadratowy wycinek ≥ 640 px, mapa 9x16, tracki, `active_event_id`).
+
+| Plik | Rola |
+|------|------|
+| `pre_ai_pipeline.py` | kaskada + publiczne API `PreAISession` |
+| `contracts.py` | `CandidatePacket`, `LightTrack`, `RealtimePeakBuffer` |
+| `run_standalone.py` | test samego Pre-AI: tabela zdarzeń, `--save-debug` (JPG z wizualizacją) |
+| `INTEGRATION_GUIDE.py` | wzorcowe użycie `PreAISession` z detektorem |
+
+```python
+from src.beacon_a.pre_ai_pipeline import PreAISession
+with PreAISession("videos/nagranie.mp4") as session:
+    for packet in session:
+        crop = packet.get_roi_crop()          # widok bez kopii, bbox wraca przez crop_xyxy_to_frame()
+```
+
+Domyślny próg `prob_threshold=0.8`. Moduł nie jest jeszcze wpięty jako `BeaconSource` ani nie woła
+`EmergencyVerifier` — to następny krok.
