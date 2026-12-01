@@ -31,6 +31,9 @@ class BeaconSource(ABC):
         self.config = config
         self.fps: float | None = None
         self.static_mask: StaticMask | None = None
+        # Górne części pojazdów z detekcji pełnoklatkowej (ścieżka „pojazd najpierw”), piksele
+        # klatki roboczej. Tam MOŻNA użyć czulszych progów; ignorowanie = kod działa tak samo.
+        self.focus_rois: list[Box] = []
 
     def configure(self, fps: float, static_mask: StaticMask | None) -> None:
         """Wołane przed filmem: FPS i maska statyczna (OSD, maska auta).
@@ -39,6 +42,10 @@ class BeaconSource(ABC):
         czytaj ją przy każdej klatce. Nadpisz, jeśli potrzebujesz więcej przygotowań.
         """
         self.fps, self.static_mask = fps, static_mask
+
+    def set_focus_rois(self, rois: list[Box]) -> None:
+        """Wołane przed get_candidates(): obszary, gdzie pojazd jest pewny (patrz self.focus_rois)."""
+        self.focus_rois = list(rois)
 
     @abstractmethod
     def get_candidates(self, frame: np.ndarray, frame_id: int,

@@ -35,6 +35,8 @@ class Decision:
     vehicle_detected: bool = False           # False = ramka z fallbacku
     lightbar_box: Box | None = None
     confidence: float = 0.0
+    rules: list[str] = field(default_factory=list)   # reguły cech, które zadziałały (debug)
+    yolo_source: str | None = None           # "roi" / "full_frame" / "cache" / None (bez YOLO)
 
 
 @dataclass
@@ -139,6 +141,10 @@ def run_cascade(candidates: list[BeaconCandidate], thresholds: Thresholds, verif
 
     decisions = [decide(c, s, z, detections.get(c.track_id) if c.track_id in detections else None, ctx)
                  for c, s, z in zip(candidates, scores, zones)]
+    sources = getattr(verify, "sources", {})                 # RoiVerifier: skąd był wynik YOLO
+    for d in decisions:
+        d.rules = ctx.classifier.fired_rules(d.candidate, ctx.frame_h)
+        d.yolo_source = sources.get(d.candidate.track_id) if d.candidate.track_id in detections else None
     update_funnel(funnel, decisions, len(to_verify))
     return decisions
 

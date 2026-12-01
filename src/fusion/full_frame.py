@@ -1,0 +1,81 @@
+"""Ścieżka „pojazd najpierw”: co `full_frame.interval_s` YOLO na PEŁNEJ klatce.
+
+Po co (pkt 6 specyfikacji): w dzień i przy dalekich pojazdach kogut ma niski kontrast, więc
+ścieżka „kogut najpierw” (część A na całej klatce) potrafi go zgubić. Rzadka detekcja
+pełnoklatkowa znajduje pojazdy i:
+1. przekazuje GÓRNE części ich ramek do BeaconSource jako `focus_rois` – tam część A może
+   użyć czulszych progów (atrapa to robi; implementacja może to zignorować),
+2. pozwala pominąć YOLO na wycinku (detect_roi), gdy kandydat leży na dachu pojazdu już
+   znanego z pełnej klatki – mniej wywołań sieci, wyższy FPS.
+
+Koszt: jedna inferencja co interval_s (np. 0.25 s), niezależnie od liczby kandydatów.
+interval_s = 0 -> ścieżka wyłączona, pipeline działa jak wcześniej.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import numpy as np
+
+from src.config import enabled_models, seconds_to_frames
+from src.fusion.match import ClassRoles, in_vehicle_top
+from src.types import Box, VehicleDetection
+
+
+class FullFrameScout:
+    """Okresowa detekcja na pełnej klatce i odpowiedzi „czy tu jest znany pojazd?”."""
+
+    def __init__(self, detector: Any, config: dict[str, Any], roles: ClassRoles, fps: float) -> None:
+        self.params, self.match_params = config["full_frame"], config["match"]
+        self.detector, self.roles = detector, roles
+        models = enabled_models(config).values()
+        self.enabled = self.params["interval_s"] > 0 and any(m.get("imgsz_full") for m in models)
+        # Modele działające TYLKO na wycinkach (np. lightbar_model) potrzebują detect_roi zawsze.
+        self.roi_only_models = any(m.get("imgsz_roi") and not m.get("imgsz_full") for m in models)
+        self.interval = seconds_to_frames(self.params["interval_s"], fps) if self.enabled else 0
+        self.max_age = seconds_to_frames(self.params["max_age_s"], fps)
+        self.detections: list[VehicleDetection] = []
+        self.detected_at: int | None = None
+        self.runs, self.inference_s, self.roi_skipped = 0, 0.0, 0
+
+    def is_due(self, frame_id: int) -> bool:
+        """Czy w tej klatce wypada detekcja pełnoklatkowa?"""
+        return self.enabled and (self.detected_at is None or frame_id - self.detected_at >= self.interval)
+
+    def update(self, frame: np.ndarray, frame_id: int) -> bool:
+        """Uruchamia YOLO na pełnej klatce, jeśli wypada. Zwraca True, gdy uruchomiono."""
+        if not self.is_due(frame_id):
+            return False
+        start = time.perf_counter()
+        self.detections = self.detector.detect(frame)
+        self.inference_s += time.perf_counter() - start
+        self.detected_at, self.runs = frame_id, self.runs + 1
+        return True
+
+    def fresh(self, frame_id: int) -> list[VehicleDetection]:
+        """Wynik ostatniej detekcji, jeśli nie jest starszy niż max_age_s."""
+        if self.detected_at is None or frame_id - self.detected_at > self.max_age:
+            return []
+        return self.detections
+
+    def vehicles(self, frame_id: int) -> list[VehicleDetection]:
+        return self.roles.filter(self.fresh(frame_id), "vehicle")
+
+    def focus_rois(self, frame_id: int, frame_w: int, frame_h: int) -> list[Box]:
+        """Górne części znanych pojazdów (tam szukamy koguta czulej)."""
+        if not self.params["focus_rois"]:
+            return []
+        top, above = self.params["focus_top_fraction"], self.match_params["margin_above_frac"]
+        return [Box(v.box.x_min, v.box.y_min - above * v.box.height,
+                    v.box.x_max, v.box.y_min + top * v.box.height).clip(frame_w, frame_h)
+                for v in self.vehicles(frame_id)]
+
+    def known_detections(self, beacon: Box, frame_id: int) -> list[VehicleDetection] | None:
+        """Detekcje z pełnej klatki, jeśli kogut leży na dachu znanego pojazdu; None = trzeba detect_roi."""
+        if not self.params["skip_roi_for_known"] or self.roi_only_models:
+            return None
+        if any(in_vehicle_top(beacon, v.box, self.match_params) for v in self.vehicles(frame_id)):
+            self.roi_skipped += 1
+            return self.fresh(frame_id)
+        return None

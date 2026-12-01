@@ -101,6 +101,11 @@ class FeatureClassifier:
         irregular = regularity is not None and regularity < cfg["max_regularity"]
         return cfg["factor"] if (low or fast or irregular) else 1.0
 
+    def fired_rules(self, cand: BeaconCandidate, frame_h: int) -> list[str]:
+        """Nazwy reguł, które zadziałały dla kandydata (do debug JSONL – wytłumaczalność)."""
+        frequency = self.usable_frequency(cand.features.frequency_hz)
+        return [rule.get("name", "?") for rule in self.rules if rule_applies(rule, cand, frame_h, frequency)]
+
     def score(self, cand: BeaconCandidate, frame_h: int) -> float:
         """Score części A skorygowany regułami, przycięty do 0–1."""
         score = float(cand.score)

@@ -24,6 +24,12 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   Podgląd maski statycznej we frontendzie (`static_mask.png` w katalogu przebiegu).
 
 - ✅ Część A (Pre-AI) wpięta przez adapter `src/interface/pre_ai_source.py` (domyślne źródło)
+- ✅ Ścieżka „pojazd najpierw” (`src/fusion/full_frame.py`): YOLO na pełnej klatce co
+  `full_frame.interval_s`, `BeaconSource.focus_rois` (atrapa: czulsze progi), pomijanie detect_roi
+  dla kogutów na dachu znanego pojazdu. Do zmierzenia na prawdziwych nagraniach dziennych.
+- ✅ `debug.jsonl`: powód decyzji per kandydat (strefa, reguły, źródło YOLO, alarm)
+- 🔜 Pre-AI na syntetycznym filmie: `flicker_score` (spectral_purity) = 0 -> reguła `swiatlo_stopu`
+  zeruje kogut 3.75 Hz (widać w debug.jsonl) – uzgodnić z częścią A mapowanie cechy / regułę
 - ✅ Tryby `run_video.py --mode benchmark|live|replay` (+ `--pace realtime|max`), duży znacznik EMERGENCY
 
 ## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
