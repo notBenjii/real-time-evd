@@ -1,0 +1,148 @@
+# =============================================================================
+# real-time-evd – WSZYSTKIE parametry pipeline'u.
+# Zasady: czasy zawsze w SEKUNDACH (przeliczane na klatki wg FPS filmu),
+# ramki zawsze w pikselach [x_min, y_min, x_max, y_max].
+# Kod nigdy nie zakłada numerów klas – tylko nazwy i role z sekcji `classes`.
+# =============================================================================
+
+# --- Skąd biorą się kandydaci (część A) --------------------------------------
+beacon:
+  # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
+  # np. "src.beacon_a.flicker:FlickerBeaconSource".
+  source: "src.interface.mock_beacon:MockBeaconSource"
+
+# Parametry atrapy części A (src/interface/mock_beacon.py)
+beacon_mock:
+  min_value: 200            # minimalna jasność V (HSV, 0–255) piksela światła
+  min_saturation: 120       # minimalne nasycenie S – odcina białe latarnie/niebo
+  min_frame_diff: 40        # minimalna zmiana jasności między klatkami (miganie)
+  min_blob_area_px: 30      # mniejsze plamy to szum
+  max_blob_area_frac: 0.05  # większe plamy (ułamek klatki) to np. odbicia słońca
+  max_candidates: 10        # ile najjaśniejszych plam zwracamy na klatkę
+  morph_kernel_px: 5        # domknięcie morfologiczne, łączy fragmenty koguta
+  score_diff_scale: 120.0   # różnica jasności dająca score = 1
+
+# --- Klasy modelu i ich role -------------------------------------------------
+# Tymczasowo: yolo11n z COCO (car/bus/truck jako pojazd, traffic light do wygaszania).
+# Po treningu własnego modelu: names: {0: siren_vehicle}, vehicle: [siren_vehicle].
+classes:
+  num_model_classes: 80     # ile klas ma model (sprawdza scripts/check_env.py)
+  names:                    # id w modelu -> nasza nazwa; id spoza listy są ignorowane
+    2: car
+    5: bus
+    7: truck
+    9: traffic_light
+  roles:
+    vehicle: [car, bus, truck]   # dają box_2d pojazdu
+    lightbar: []                 # dają lightbar_box_2d
+    suppress: [traffic_light]    # kandydat w takiej ramce = odrzucony
+
+# --- Detektor YOLO (OpenVINO) -------------------------------------------------
+detector:
+  model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+  device: "CPU"             # CPU / GPU / NPU / AUTO
+  imgsz_full: 640           # rozmiar wejścia dla detect() na pełnej klatce
+  imgsz_roi: 320            # rozmiar wejścia dla detect_roi() (model musi mieć wejście dynamiczne
+                            # albo zostanie przeskalowany do swojego stałego rozmiaru)
+  conf_threshold: 0.25
+  nms_iou_threshold: 0.45
+  num_requests: 4           # liczba równoległych żądań w AsyncInferQueue
+  performance_hint: "LATENCY"   # LATENCY / THROUGHPUT
+  roi:                      # wycinek wokół koguta, w wielokrotnościach jego rozmiaru
+    min_size_px: 96         # kogut bywa malutki – wycinek nie mniejszy niż tyle
+    expand_left: 3.0        # w lewo o 3x szerokość koguta
+    expand_right: 3.0
+    expand_up: 1.0
+    expand_down: 6.0        # pojazd jest POD kogutem
+  verify_interval_s: 0.5    # wynik YOLO dla danego tracka ważny przez tyle sekund
+
+# --- Tracker IoU --------------------------------------------------------------
+tracker:
+  iou_threshold: 0.2        # minimalne IoU, żeby uznać to samo
+  center_dist_frac: 1.5     # albo środki bliżej niż 1.5x przekątna (małe plamy)
+  max_age_s: 0.7            # track bez dopasowania dłużej niż tyle znika
+
+# --- Klasyfikator cech (strefy NO / UNSURE / YES) ----------------------------
+feature_classifier:
+  mode: "rules"             # "rules" (reguły poniżej) lub "model" (ONNX/OpenVINO)
+  model_xml: "models/feature_classifier/feature_classifier.xml"
+  low: 0.3                  # score < low  -> NO
+  high: 0.8                 # score >= high -> YES, pomiędzy -> UNSURE
+  # Reguły: każda mnoży score przez `factor`, jeśli WSZYSTKIE warunki są spełnione.
+  # Brak cechy (None) = reguła pomijana. Pozycja y_frac: 0 = góra klatki, 1 = dół.
+  rules:
+    - name: "kierunkowskaz"
+      color: [amber]
+      frequency_hz: [1.0, 2.2]
+      min_y_frac: 0.55
+      factor: 0.3
+    - name: "swiatlo_stopu"
+      color: [red]
+      max_flicker_score: 0.2
+      factor: 0.4
+    - name: "typowy_kogut"
+      color: [blue, red, amber, white]
+      frequency_hz: [2.0, 8.0]
+      factor: 1.3
+
+# --- Dopasowanie kandydat <-> pojazd ------------------------------------------
+match:
+  top_fraction: 0.4         # kandydat musi leżeć w górnych 40% ramki pojazdu
+  margin_above_frac: 0.25   # ...albo nad nią, maks. 25% wysokości pojazdu
+  margin_side_frac: 0.05    # tolerancja w poziomie (ułamek szerokości)
+
+# --- Kaskada decyzyjna ---------------------------------------------------------
+cascade:
+  verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
+  veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
+  fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
+    enabled: true
+    width_mult: 4.0         # szerokość pojazdu = 4x szerokość koguta
+    height_mult: 5.0        # wysokość = 5x szerokość koguta (kogut płaski)
+  fallback_confidence_mult: 0.7   # kara za brak potwierdzenia przez YOLO
+
+# --- Confidence końcowy -------------------------------------------------------
+confidence:
+  function: "product"       # nazwa funkcji z src/fusion/confidence.py
+  lightbar_bonus: 0.1       # + gdy wykryto klasę z roli lightbar
+  audio_bonus: 0.1          # + gdy audio słyszy syrenę
+
+# --- Wygładzanie w czasie (histereza per track) --------------------------------
+temporal:
+  on_delay_s: 0.1           # tyle potwierdzeń z rzędu, by włączyć alarm (MAŁE!)
+  off_delay_s: 1.0          # tyle bez potwierdzenia, by wyłączyć (kogut ma przerwy)
+
+# --- Audio (opcjonalnie) ------------------------------------------------------
+audio:
+  enabled: false
+  model_xml: "models/yamnet/yamnet.xml"
+  window_s: 1.0
+  siren_threshold: 0.5
+  low_delta: 0.1            # o tyle obniżamy próg `low`, gdy słychać syrenę
+  high_delta: 0.15          # o tyle obniżamy próg `high`
+
+# --- Wyjście ------------------------------------------------------------------
+output:
+  dir: "outputs"
+  write_video: true
+  video_codec: "libx264"    # przez ffmpeg; fallback OpenCV mp4v, gdy brak ffmpeg
+  ffmpeg_preset: "ultrafast"
+  crf: 23
+  fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
+  jsonl_buffer_lines: 200
+  draw:
+    show_candidates: true
+    show_rejected: false
+    show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
+    colors:                 # BGR per rola
+      vehicle: [0, 200, 0]
+      alarm: [0, 0, 255]
+      lightbar: [0, 200, 255]
+      suppress: [200, 200, 200]
+      candidate: [255, 150, 0]
+
+# --- Ścieżki --------------------------------------------------------------------
+paths:
+  videos: "videos"
+  labels: "labels"
+  models: "models"

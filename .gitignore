@@ -1,0 +1,37 @@
+# Środowisko Pythona
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Sekrety (klucz Roboflow itp.)
+.env
+.env.*
+
+# IDE (wspólne ustawienia projektu zostają, osobiste nie)
+.idea/workspace.xml
+.idea/shelf/
+.idea/dbnavigator.xml
+.idea/dataSources*
+.DS_Store
+
+# Duże pliki – poza gitem, skąd je wziąć: README.md
+models/*
+!models/.gitkeep
+videos/*
+!videos/.gitkeep
+outputs/*
+!outputs/.gitkeep
+datasets/
+runs/
+*.pt
+*.onnx
+*.bin
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# labels/ ZOSTAJE w gicie (małe pliki JSON z oznaczeniami nagrań testowych)
