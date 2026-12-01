@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from src.config import resolve_path
+from src.eval.labels import find_labels
+from src.eval.labels import load_labels as parse_labels
 
 CATEGORIES = ("positive", "negative", "hard_negative_dashcam")
 
@@ -40,9 +42,19 @@ def labels_path(video: str | Path, labels_dir: str = "labels") -> Path:
 
 
 def load_labels(video: str | Path, labels_dir: str = "labels") -> dict[str, Any] | None:
-    """Oznaczenia nagrania albo None, gdy ich nie ma."""
-    path = labels_path(video, labels_dir)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    """Oznaczenia nagrania (w formacie z docstringu) albo None, gdy ich nie ma.
+
+    Parsowanie w jednym miejscu (src/eval/labels.py), więc działają też pliki ze
+    scripts/label_intervals.py (klucz "intervals") i CSV.
+    """
+    path = find_labels(video, resolve_path(labels_dir))
+    if path is None:
+        return None
+    labels = parse_labels(path)
+    flashes = [i.reference_s for i in labels.intervals]
+    return {"video": labels.video, "category": labels.category,
+            "first_flash_s": min(flashes) if flashes else None,
+            "active_intervals": [[i.start_s, i.end_s] for i in labels.intervals]}
 
 
 def is_active(t: float, intervals: list[list[float]]) -> bool:
