@@ -171,3 +171,36 @@ Ograniczenia:
 - dostrojone na JEDNYM filmie (dzień) – w nocy (reflektory) i dashcamie (ruch kamery) niesprawdzone;
   wyłączenie: `white_enabled: false`.
 - FPS spada ~2× (HSV + maska na każdej klatce); nadal ~4× szybciej niż czas rzeczywisty.
+
+---
+
+# Zmiana: pamięć wyniku toru (`flash-hold`, 2026-12-01)
+
+Problem (film.mp4, 23–24 s): karetka stoi, belka częściowo zasłonięta – lampa miga nieregularnie ~1.2–2.3 Hz.
+Tor był śledzony cały czas (11 → 21 błysków), ale track_prob skakał 0.01–0.58, bo okno FFT (1.5 s) nie
+znajdowało rytmu. Kandydat wypadał (strefa NO), alarm gasł. Fazy AI (YOLO) zawsze potwierdzały pojazd.
+
+Rozwiązanie (`TrackScorer._flash_hold`): tor, który raz miał wynik ≥ `fh_arm`, dostaje pamięć wyniku –
+każde nowe zapalenie podnosi ją o `fh_step·(fh_cap − pamięć)`, między błyskami zanika (`fh_decay_per_s`),
+po `fh_gap_s` bez błysku znika. Tylko w trybach `fh_modes` (dzień/zmierzch) – w nocy podbijała neony.
+
+| Plik | Zmiana |
+|------|--------|
+| `track_state.py` | `TrackState.held`, `held_flashes`; `TrackScorer._flash_hold`, `hold_gap_frames`, `hold_decay`, `hold_active` |
+| `tracker.py` | `update`: `scorer.hold_active = light_mode in cfg.fh_modes` |
+| `pre_ai_config.py`, `config.yaml` | grupa `flash_hold`: `fh_enabled, fh_modes, fh_arm, fh_step, fh_cap, fh_decay_per_s, fh_gap_s` |
+| `tests/test_beacon_a.py` | `test_flash_hold_grows_with_each_flash_and_survives_weak_fft_window`, `test_flash_hold_needs_arming_and_stops_with_flashing` |
+
+Pomiar – cały projekt (`run_video --no-video`), % klatek z alarmem:
+
+| nagranie | przed | po |
+|---|---|---|
+| film.mp4 – pierwszy alarm (karetka miga od ~15 s) | 18.4 s | **16.3 s** |
+| film.mp4 – klatki z alarmem / przerwy | 211 / 3 | **291 / 3 (krótsze; 22.5–23.6 s domknięta)** |
+| 4xGBYX41_AE (noc) | 2.5% | 2.5% |
+| 7W_P0cf2sDw (noc) | 8.7% | 7.9% |
+| BMNl1NpgzAg (noc/zmierzch) | 18.5% | 20.3% |
+| a_TudWdp6XM | 2.0% | 2.0% |
+| qOVbTVjGxpY (dzień) | 2.9% | 5.3% (te same 2 zdarzenia, dłuższe) |
+
+Bez `fh_modes` (także noc): BMNl 36%, 7W 13%, 4xGB 6.6% – dlatego ograniczenie do dnia/zmierzchu.

@@ -19,7 +19,9 @@ class TrackState:
                  "snr", "multi_flash", "crest", "duty", "motion", "base_prob", "prob", "group",
                  "wigwag_r", "is_reflection",
                  # [motion-verify] historia zapaleń przez całe życie toru + wynik weryfikacji
-                 "flash_pts", "flash_total", "since_flash", "flashes", "path_rms", "motion_verif")
+                 "flash_pts", "flash_total", "since_flash", "flashes", "path_rms", "motion_verif",
+                 # [flash-hold] pamięć wyniku rosnąca z każdym błyskiem
+                 "held", "held_flashes")
 
     def __init__(self, tid: int, color: int, d: Detection, frame_idx: int, window: int,
                  gx: float, gy: float) -> None:
@@ -41,6 +43,7 @@ class TrackState:
         self.flash_pts: list[tuple[int, float, float]] = [(frame_idx, self.last_sx, self.last_sy)]
         self.flash_total, self.flashes, self.path_rms, self.motion_verif = 1, 0, 0.0, 0.0
         self.since_flash = 0                             # [motion-verify] klatki od ostatniego zapalenia
+        self.held, self.held_flashes = 0.0, 1            # [flash-hold] pamięć wyniku, błyski już policzone
 
     def record_flash(self, frame_idx: int, sx: float, sy: float, keep: int) -> None:
         """[motion-verify] Plama wróciła po ciemnej fazie → nowe zapalenie (trzymamy ostatnie `keep`)."""
@@ -76,6 +79,9 @@ class TrackScorer:
         self.fft = FFTTables(fps, cfg)
         self.burst_gap = max(cfg.burst_gap_min_frames, int(round(cfg.burst_gap_s * fps)))
         self.isolated_frames = max(1, int(round(cfg.mv_isolated_after_s * fps)))   # [motion-verify]
+        self.hold_gap_frames = max(1, int(round(cfg.fh_gap_s * fps)))              # [flash-hold]
+        self.hold_decay = math.exp(-cfg.fh_decay_per_s / fps)                      # [flash-hold] na klatkę
+        self.hold_active = True                          # [flash-hold] tracker wyłącza poza fh_modes
 
     def fft_reliable(self, n: int) -> bool:
         """Rozdzielczość FFT (fps/n) wystarcza, by odróżnić kierunkowskaz od stroboskopu."""
@@ -93,6 +99,29 @@ class TrackScorer:
         self._spectral(t, s, rising)
         self._motion_verify(t, len(rising) + int(starts_on))
         t.base_prob = self._score(t, s.shape[0])
+        if self.cfg.fh_enabled and self.hold_active:
+            t.base_prob = self._flash_hold(t, t.base_prob)
+        else:
+            t.held, t.held_flashes = 0.0, t.flash_total
+
+    def _flash_hold(self, t: TrackState, p: float) -> float:
+        """[flash-hold] Pamięć wyniku toru, rosnąca z każdym kolejnym błyskiem.
+
+        Tor, który raz pokazał rytm koguta (wynik >= fh_arm), nie spada prawie do zera przez jedno
+        słabe okno FFT (zasłonięta / nieregularna lampa): każde nowe zapalenie podnosi pamięć
+        o fh_step·(fh_cap − pamięć), między błyskami pamięć zanika (fh_decay_per_s), a po fh_gap_s
+        bez błysku znika od razu. Tory, które nigdy nie doszły do fh_arm, nic nie zyskują.
+        """
+        cfg = self.cfg
+        new_flash = t.flash_total > t.held_flashes
+        t.held_flashes = t.flash_total
+        if t.since_flash > self.hold_gap_frames:         # przestał migać → bez pamięci
+            t.held = 0.0
+            return p
+        t.held = max(t.held * self.hold_decay, min(p, cfg.fh_cap))
+        if new_flash and t.held >= cfg.fh_arm:
+            t.held += cfg.fh_step * (cfg.fh_cap - t.held)
+        return max(p, t.held * t.motion_verif)
 
     def _signal(self, t: TrackState, s: np.ndarray) -> tuple[list[int], bool]:
         """Jasność bieżąca, crest factor, duty cycle i częstotliwość z półokresów."""

@@ -327,6 +327,40 @@ def test_reflection_rules(dy_frac, lower_val, is_refl):
     assert lower.is_reflection is is_refl and not upper.is_reflection
 
 
+def _hold_run(scorer: TrackScorer, t: TrackState, probs: list[float], flash_every: int) -> list[float]:
+    """[flash-hold] Kolejne klatki: surowy wynik z `probs`, zapalenie co `flash_every` klatek (0 = brak)."""
+    out = []
+    for i, p in enumerate(probs, 1):
+        t.since_flash += 1
+        if flash_every and i % flash_every == 0:
+            t.flash_total, t.since_flash = t.flash_total + 1, 0
+        out.append(scorer._flash_hold(t, p))
+    return out
+
+
+def test_flash_hold_grows_with_each_flash_and_survives_weak_fft_window():
+    scorer = TrackScorer(FPS, 27, 18, 7, PRE)
+    t = _state(1, BLUE, 100, 50)
+    t.motion_verif = 1.0
+    armed = _hold_run(scorer, t, [0.45] * 5, 0)[-1]
+    weak = _hold_run(scorer, t, [0.05] * 60, 10)          # 2 s słabego FFT, lampa miga 3 Hz
+    assert armed == pytest.approx(0.45)
+    assert min(weak) >= PRE.fh_arm, "zasłonięta lampa nie może spaść prawie do zera między błyskami"
+    assert weak[-1] > weak[9] and max(weak) <= PRE.fh_cap, "każdy błysk podnosi pamięć (do limitu)"
+
+
+def test_flash_hold_needs_arming_and_stops_with_flashing():
+    scorer = TrackScorer(FPS, 27, 18, 7, PRE)
+    never = _state(1, BLUE, 100, 50)
+    never.motion_verif = 1.0
+    assert max(_hold_run(scorer, never, [0.1] * 60, 5)) == pytest.approx(0.1), "bez uzbrojenia nic nie zyskuje"
+    t = _state(2, BLUE, 100, 50)
+    t.motion_verif = 1.0
+    _hold_run(scorer, t, [0.5] * 10, 5)
+    stopped = _hold_run(scorer, t, [0.02] * (scorer.hold_gap_frames + 2), 0)
+    assert stopped[-1] == pytest.approx(0.02), "lampa przestała migać → pamięć znika"
+
+
 # --------------------------------------------------------------------------- zasady CONTRIBUTING.md
 def test_beacon_a_code_rules():
     """Brak print(), funkcje < 30 linii."""
