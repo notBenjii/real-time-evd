@@ -133,6 +133,16 @@ miniatury i poprawić `label` + `label_source: manual`; 0 = pewna). Regresja log
 tylko przy treningu) zapisana jako model OpenVINO; włączenie: `feature_classifier.mode: model`.
 Ocena przy treningu: podział według filmu (żaden film naraz w treningu i teście).
 
+## Próba generalna na laptopie demo
+
+```bash
+bash scripts/setup_laptop.sh && bash scripts/demo_check.sh      # raport: outputs/demo_check_<czas>/report.md
+```
+
+System, modele, brak bibliotek treningowych w runtime, smoke test na każdym urządzeniu, FPS sieci
+(CPU/GPU/NPU, FP16/INT8), FPS całego pipeline'u w 1080p dla presetów `cpu` / `demo` / `demo_x264` /
+`demo_npu` (z zapisem wideo i bez) i KPI na oznaczonych nagraniach. `--quick` = krótsze pomiary.
+
 ## Preset na prezentację (laptop Intel)
 
 ```bash
