@@ -547,6 +547,9 @@ presets:
   demo:                     # laptop Intel na prezentacji: sieci na iGPU, CPU dla części A i dekodowania
     detector.models.vehicle_model.device_full: GPU   # pełna klatka (async, liczy się w tle)
     detector.models.lightbar_model.device: GPU       # kogut na wycinkach
+  demo_npu:                 # jak demo, ale model kogutów na NPU (stały rozmiar wejścia 384 – NPU tego wymaga);
+    detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
+    detector.models.lightbar_model.device: NPU
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
 
 # --- Ścieżki --------------------------------------------------------------------
