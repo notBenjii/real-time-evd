@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from src.config import enabled_models, seconds_to_frames
-from src.fusion.match import ClassRoles, in_vehicle_top
+from src.fusion.match import ClassRoles, confirmed_vehicles, in_vehicle_top
 from src.types import Box, VehicleDetection
 
 
@@ -84,7 +84,7 @@ class FullFrameScout:
         return self.detections
 
     def vehicles(self, frame_id: int) -> list[VehicleDetection]:
-        return self.roles.filter(self.fresh(frame_id), "vehicle")
+        return confirmed_vehicles(self.fresh(frame_id), self.roles, self.match_params)
 
     def focus_rois(self, frame_id: int, frame_w: int, frame_h: int) -> list[Box]:
         """Górne części znanych pojazdów (tam szukamy koguta czulej)."""

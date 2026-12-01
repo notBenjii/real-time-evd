@@ -14,8 +14,8 @@ from typing import Any, Callable
 
 from src.fusion.confidence import ConfidenceParts, compute_confidence
 from src.fusion.feature_classifier import FeatureClassifier, Thresholds, Zone
-from src.fusion.match import (ClassRoles, estimate_vehicle_box, find_containing_vehicle, find_lightbar,
-                              find_vehicle, is_suppressed)
+from src.fusion.match import (ClassRoles, VehicleMemory, estimate_vehicle_box, find_containing_vehicle,
+                              find_lightbar, find_vehicle, is_suppressed, needs_confirmation)
 from src.types import BeaconCandidate, Box, VehicleDetection
 
 # verify(kandydaci) -> {track_id: detekcje YOLO z wycinka wokół koguta}
@@ -50,6 +50,7 @@ class CascadeContext:
     frame_h: int
     siren_heard: bool = False
     thresholds: Thresholds | None = None     # ustawiane przez run_cascade
+    memory: VehicleMemory | None = None      # potwierdzone pojazdy pod kogutami (raz na epizod)
     frame_id: int = 0
     lightbar_seen: dict[int, int] = field(default_factory=dict)   # track_id -> ostatnia klatka z kogutem
     lightbar_hold_frames: int = 0            # tyle klatek potwierdzenie koguta „trzyma się” toru
@@ -78,7 +79,11 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
     if detections and is_suppressed(cand.box, detections, ctx.roles):
         return Decision(cand, zone, score, alarm=False, reason="suppress")
 
-    vehicle = find_vehicle(cand.box, detections or [], ctx.roles, cfg["match"])
+    remembered = ctx.memory.recall(cand.track_id, ctx.frame_id) if ctx.memory else None
+    confirm = needs_confirmation(cand.features.get("light_mode"), cfg["match"])
+    vehicle = find_vehicle(cand.box, detections or [], ctx.roles, cfg["match"], remembered, confirm)
+    if vehicle is not None and ctx.memory is not None:
+        ctx.memory.remember(cand.track_id, ctx.frame_id, vehicle.box)
     lightbar = find_lightbar(cand.box, detections or [], ctx.roles, cfg["match"])
     if lightbar is not None and cand.track_id is not None:
         ctx.lightbar_seen[cand.track_id] = ctx.frame_id
@@ -92,7 +97,7 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
     # --- Filtr LED/PWM: plama nisko na pojeździe / bardzo szybkie lub nieregularne miganie,
     #     a w pobliżu brak koguta -> obniżamy pewność (może spaść do NO). ---
     if detections is not None:
-        host = find_containing_vehicle(cand.box, detections, ctx.roles)
+        host = find_containing_vehicle(cand.box, detections, ctx.roles, cfg["match"])
         score *= ctx.classifier.led_factor(cand, host.box if host else None, lightbar is not None)
         if ctx.thresholds is not None and score < ctx.thresholds.low:
             return Decision(cand, zone, score, alarm=False, reason="filtr LED/PWM")
