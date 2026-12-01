@@ -22,8 +22,18 @@ def synthetic_video():
 def test_app_starts_without_errors(synthetic_video):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
-    assert [t.label for t in at.tabs] == ["Analiza", "Oznaczanie"]
+    assert [t.label.split()[-1] for t in at.tabs] == ["Analiza", "Wyniki"]
     assert "Analizuj" in [b.label for b in at.button]
+
+
+def test_no_emoji_in_interface_code():
+    """Ikony wyłącznie z Material Symbols – żadnych emoji w kodzie interfejsu."""
+    import re
+    from pathlib import Path
+    emoji = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF]")
+    for path in Path(resolve_path("app")).glob("*.py"):
+        found = emoji.findall(path.read_text(encoding="utf-8"))
+        assert not found, f"{path.name}: {found}"
 
 
 def test_analysis_runs_and_shows_results(synthetic_video):
