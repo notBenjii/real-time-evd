@@ -28,8 +28,19 @@ class FakeDetector:
         self.full_calls = self.roi_calls = 0
 
     def detect(self, frame):
+        return self.collect_full(self.submit_full(frame))
+
+    def submit_full(self, frame):
         self.full_calls += 1
-        return self.full
+        return list(self.full)
+
+    def collect_full(self, job):
+        return job
+
+    def full_ready(self, job):
+        return self.ready
+
+    ready = True                                                  # wynik async gotowy od razu
 
     def detect_rois(self, frame, beacons):
         self.roi_calls += len(beacons)
@@ -47,9 +58,25 @@ def scout_for(detector, **overrides):
 
 def test_full_frame_runs_every_interval():
     detector = FakeDetector()
-    scout, _ = scout_for(detector, **{"full_frame.interval_s": 0.25})     # 20 FPS -> co 5 klatek
-    ran = [f for f in range(20) if scout.update(FRAME, f)]
+    scout, _ = scout_for(detector, **{"full_frame.interval_s": 0.25, "full_frame.async_inference": False})
+    ran = [f for f in range(20) if scout.update(FRAME, f)]               # 20 FPS -> co 5 klatek
     assert ran == [0, 5, 10, 15] and detector.full_calls == 4
+
+
+def test_async_result_arrives_next_frame_with_source_frame_id():
+    detector = FakeDetector()
+    scout, _ = scout_for(detector, **{"full_frame.interval_s": 0.25, "full_frame.async_inference": True})
+    fresh = [f for f in range(12) if scout.update(FRAME, f)]
+    assert fresh == [1, 6, 11] and detector.full_calls == 3
+    assert scout.detected_at == 10                                       # wynik Z klatki 10
+
+
+def test_async_does_not_wait_for_unfinished_result():
+    detector = FakeDetector()
+    detector.ready = False                                               # sieć wciąż liczy
+    scout, _ = scout_for(detector, **{"full_frame.interval_s": 0.25, "full_frame.async_inference": True})
+    fresh = [f for f in range(12) if scout.update(FRAME, f)]
+    assert fresh == [5, 10]                                              # odbiór dopiero przy nowym żądaniu
 
 
 def test_disabled_when_interval_zero():
@@ -60,7 +87,7 @@ def test_disabled_when_interval_zero():
 
 
 def test_focus_rois_are_vehicle_tops_and_expire():
-    scout, cfg = scout_for(FakeDetector(), **{"full_frame.max_age_s": 0.5})
+    scout, cfg = scout_for(FakeDetector(), **{"full_frame.max_age_s": 0.5, "full_frame.async_inference": False})
     scout.update(FRAME, 0)
     (roi,) = scout.focus_rois(0, 640, 360)
     above = cfg["match"]["margin_above_frac"] * CAR.box.height
@@ -70,7 +97,8 @@ def test_focus_rois_are_vehicle_tops_and_expire():
 
 def test_roi_skipped_for_beacon_on_known_vehicle():
     detector = FakeDetector()
-    scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": False})
+    scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": False,
+                                        "full_frame.async_inference": False})
     verifier = RoiVerifier(detector, cfg["detector"], FPS, scout)
     scout.update(FRAME, 0)
     verifier.set_frame(FRAME, 0)
@@ -81,7 +109,8 @@ def test_roi_skipped_for_beacon_on_known_vehicle():
 
 def test_roi_not_skipped_when_roi_only_model_enabled():
     detector = FakeDetector()
-    scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": True})
+    scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": True,
+                                        "full_frame.async_inference": False})
     verifier = RoiVerifier(detector, cfg["detector"], FPS, scout)
     scout.update(FRAME, 0)
     verifier.set_frame(FRAME, 0)
@@ -91,7 +120,8 @@ def test_roi_not_skipped_when_roi_only_model_enabled():
 
 def test_cascade_alarm_from_full_frame_and_debug_record():
     detector = FakeDetector()
-    scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": False})
+    scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": False,
+                                        "full_frame.async_inference": False})
     verifier = RoiVerifier(detector, cfg["detector"], FPS, scout)
     scout.update(FRAME, 0)
     verifier.set_frame(FRAME, 0)

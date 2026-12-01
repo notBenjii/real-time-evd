@@ -318,6 +318,8 @@ detector:
       num_model_classes: 80 # ile klas ma model (sprawdzane przy starcie i w check_env)
       names: {2: car, 5: bus, 7: truck, 9: traffic_light}   # id spoza listy są ignorowane
       device: "CPU"         # CPU / GPU / NPU / AUTO
+      device_full: null     # osobne urządzenie dla pełnej klatki (np. GPU) – liczy równolegle
+                            # z CPU (full_frame.async_inference); null = jak `device`
       conf_threshold: 0.25
       nms_iou_threshold: 0.45
       imgsz_full: 640
@@ -351,6 +353,7 @@ detector:
 # (górne części pojazdów -> BeaconSource.focus_rois) i oszczędza detect_roi dla znanych pojazdów.
 full_frame:
   interval_s: 0.25          # co tyle sekund YOLO na pełnej klatce; 0 = ścieżka wyłączona
+  async_inference: true     # wynik odbierany w NASTĘPNEJ klatce – sieć liczy w tle (wyższy FPS)
   max_age_s: 0.5            # wynik ważny tyle sekund (kamera i pojazdy się ruszają)
   skip_roi_for_known: true  # kogut na dachu znanego pojazdu -> bez YOLO na wycinku
                             # (nie działa, gdy włączony jest model tylko-ROI, np. lightbar_model)
@@ -427,6 +430,12 @@ temporal:
   off_delay_s: 1.0          # tyle bez potwierdzenia, by wyłączyć (kogut ma przerwy)
   lightbar_memory_s: 0.5    # lightbar_box = suma ramek migających świateł z tego okna
   group_iou: 0.3            # plamy z pojazdami o takim IoU = jeden pojazd w wyniku
+  box_smoothing:            # stabilne ramki pojazdów (src/fusion/box_smoother.py), JSONL i wideo
+    enabled: true
+    time_constant_s: 0.15   # EMA ramki i pewności; 0 = bez wygładzania (większe = gładsze, wolniejsze)
+    match_iou: 0.3          # ten sam pojazd co w poprzedniej klatce (albo kogut w jego ramce)
+    prefer_detected_s: 1.0  # tyle po ramce z YOLO ramka szacowana z koguta jej nie nadpisuje
+    full_frame_iou: 0.3     # świeża detekcja pełnoklatkowa o takim IoU poprawia pozycję pojazdu
 
 # --- Audio (opcjonalnie) ------------------------------------------------------
 audio:

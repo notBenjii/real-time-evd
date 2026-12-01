@@ -28,6 +28,10 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   `full_frame.interval_s`, `BeaconSource.focus_rois` (atrapa: czulsze progi), pomijanie detect_roi
   dla kogutów na dachu znanego pojazdu. Do zmierzenia na prawdziwych nagraniach dziennych.
 - ✅ `debug.jsonl`: powód decyzji per kandydat (strefa, reguły, źródło YOLO, alarm)
+- ✅ Stabilne ramki (`src/fusion/box_smoother.py`): EMA per pojazd, ramka z YOLO ważniejsza niż
+  fallback, poprawka z pełnej klatki (syntetyczny: maks. skok 43 -> 9 px, F1 bez zmian)
+- ✅ Pełna klatka asynchronicznie + `device_full` (synt., Core Ultra 155H: bez ścieżki ~350 FPS,
+  CPU sync ~170, CPU async ~200, iGPU async ~305) -> na laptopie demo: `device_full: GPU`
 - 🔜 Pre-AI na syntetycznym filmie: `flicker_score` (spectral_purity) = 0 -> reguła `swiatlo_stopu`
   zeruje kogut 3.75 Hz (widać w debug.jsonl) – uzgodnić z częścią A mapowanie cechy / regułę
 - ✅ Tryby `run_video.py --mode benchmark|live|replay` (+ `--pace realtime|max`), duży znacznik EMERGENCY

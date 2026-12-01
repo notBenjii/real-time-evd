@@ -78,7 +78,7 @@ def group_into_vehicles(active: list[Decision], iou_threshold: float = 0.3) -> l
                      or v.box.contains_point(*d.candidate.box.center)), None)
         if same is None:
             vehicles.append(EmergencyVehicle(d.confidence, d.vehicle_box, d.lightbar_box,
-                                             d.candidate.track_id))
+                                             d.candidate.track_id, d.vehicle_detected))
         elif d.lightbar_box is not None:
             same.lightbar_box = d.lightbar_box if same.lightbar_box is None else same.lightbar_box.union(
                 d.lightbar_box)

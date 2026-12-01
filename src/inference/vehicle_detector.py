@@ -8,6 +8,9 @@ Każdy ma własny plik, urządzenie, progi, rozmiar wejścia i parametry wycinka
 - detect(frame)               – modele z imgsz_full na pełnej klatce,
 - detect_rois(frame, beacons) – modele z imgsz_roi na wycinkach wokół kogutów; wszystkie
                                 żądania wszystkich modeli startują razem (asynchronicznie).
+- submit_full(frame) / collect_full(job) – pełna klatka bez czekania: liczy się w tle, podczas
+                                gdy pipeline robi inne rzeczy (ścieżka „pojazd najpierw”).
+Pełna klatka i wycinki mają OSOBNE kolejki żądań, więc mogą być w locie jednocześnie.
 Mały wycinek jest POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka).
 Kod nie zna numerów klas: nazwy z configu (detector.models.*.names).
 
@@ -80,40 +83,50 @@ class YoloModel:
     def __init__(self, name: str, cfg: dict[str, Any], common: dict[str, Any], core: ov.Core) -> None:
         self.name, self.cfg, self.common, self.core = name, cfg, common, core
         self.names = {int(k): v for k, v in cfg["names"].items()}
-        self._queues: dict[int, ov.AsyncInferQueue] = {}
-        self._results: dict[int, np.ndarray] = {}
+        # Klucz = (rozmiar wejścia, "full" / "roi"): osobne kolejki i wyniki dla pełnej klatki
+        # i wycinków, żeby asynchroniczna pełna klatka nie mieszała się z wycinkami.
+        self._queues: dict[tuple[int, str], ov.AsyncInferQueue] = {}
+        self._results: dict[tuple[int, str], dict[int, np.ndarray]] = {}
         found = model_num_classes(core, cfg["model_xml"])
         if found is not None and found != cfg["num_model_classes"]:
             raise ValueError(f"{name}: model {cfg['model_xml']} ma {found} klas, a config.yaml "
                              f"(detector.models.{name}.num_model_classes) mówi {cfg['num_model_classes']}")
 
-    def _queue(self, imgsz: int) -> ov.AsyncInferQueue:
-        """Skompilowany model dla danego rozmiaru wejścia (leniwie, raz na rozmiar)."""
-        if imgsz not in self._queues:
+    def _queue(self, imgsz: int, kind: str = "roi") -> ov.AsyncInferQueue:
+        """Skompilowany model dla danego rozmiaru wejścia i rodzaju zadania (leniwie, raz)."""
+        key = (imgsz, kind)
+        if key not in self._queues:
             compiled = self.core.compile_model(build_model(self.core, self.cfg["model_xml"], imgsz),
-                                               self.cfg["device"],
+                                               self.device(kind),
                                                {"PERFORMANCE_HINT": self.common["performance_hint"]})
             queue = ov.AsyncInferQueue(compiled, self.common["num_requests"])
-            queue.set_callback(self._on_done)
-            self._queues[imgsz] = queue
-            log.info("Skompilowano %s (%s) na %s, wejście %dx%d", self.name, self.cfg["model_xml"],
-                     self.cfg["device"], imgsz, imgsz)
-        return self._queues[imgsz]
+            results: dict[int, np.ndarray] = {}
+            queue.set_callback(lambda request, job_id: results.__setitem__(
+                job_id, request.get_output_tensor(0).data.copy()))
+            self._queues[key], self._results[key] = queue, results
+            log.info("Skompilowano %s (%s) na %s, wejście %dx%d (%s)", self.name, self.cfg["model_xml"],
+                     self.device(kind), imgsz, imgsz, kind)
+        return self._queues[key]
 
-    def _on_done(self, request: ov.InferRequest, job_id: int) -> None:
-        self._results[job_id] = request.get_output_tensor(0).data.copy()
+    def device(self, kind: str) -> str:
+        """Urządzenie: pełna klatka może mieć własne (device_full), np. GPU/NPU obok CPU dla wycinków."""
+        return (self.cfg.get("device_full") or self.cfg["device"]) if kind == "full" else self.cfg["device"]
 
-    def submit(self, images: list[np.ndarray], imgsz: int) -> None:
+    def submit(self, images: list[np.ndarray], imgsz: int, kind: str = "roi") -> None:
         """Startuje inferencję wszystkich obrazów (nie czeka)."""
-        queue = self._queue(imgsz)
-        self._results.clear()
+        queue = self._queue(imgsz, kind)
+        self._results[(imgsz, kind)].clear()
         for job_id, image in enumerate(images):
             queue.start_async({0: image[None]}, userdata=job_id)
 
-    def collect(self, count: int, imgsz: int) -> list[np.ndarray]:
+    def ready(self, count: int, imgsz: int, kind: str) -> bool:
+        """Czy wszystkie wyniki z submit() już są (bez czekania)?"""
+        return len(self._results[(imgsz, kind)]) >= count
+
+    def collect(self, count: int, imgsz: int, kind: str = "roi") -> list[np.ndarray]:
         """Czeka na wyniki z submit()."""
-        self._queue(imgsz).wait_all()
-        return [self._results[i] for i in range(count)]
+        self._queue(imgsz, kind).wait_all()
+        return [self._results[(imgsz, kind)][i] for i in range(count)]
 
     def to_detections(self, output: np.ndarray, lb: Letterbox, region: Box) -> list[VehicleDetection]:
         """Wyjście sieci -> ramki w pikselach pełnej klatki, z nazwami klas z configu."""
@@ -139,20 +152,36 @@ class VehicleDetector:
 
     def describe(self) -> dict[str, dict[str, Any]]:
         """Użyte modele i urządzenia (do stats.json)."""
-        return {m.name: {"model_xml": m.cfg["model_xml"], "device": m.cfg["device"]} for m in self.models}
+        return {m.name: {"model_xml": m.cfg["model_xml"], "device": m.cfg["device"],
+                         "device_full": m.device("full")} for m in self.models}
 
     def warmup(self) -> None:
         """Kompiluje wszystkie modele i rozmiary przed startem filmu (żeby nie psuć pomiaru FPS)."""
         for model in self.models:
-            for size in {model.cfg.get("imgsz_full"), model.cfg.get("imgsz_roi")} - {None}:
-                model.submit([np.zeros((size, size, 3), np.uint8)], size)
-                model.collect(1, size)
+            for kind in ("full", "roi"):
+                size = model.cfg.get(f"imgsz_{kind}")
+                if size:
+                    model.submit([np.zeros((size, size, 3), np.uint8)], size, kind)
+                    model.collect(1, size, kind)
 
     def detect(self, frame: np.ndarray) -> list[VehicleDetection]:
-        """Detekcja na pełnej klatce (modele z imgsz_full)."""
+        """Detekcja na pełnej klatce (modele z imgsz_full) – czeka na wynik."""
+        return self.collect_full(self.submit_full(frame))
+
+    def submit_full(self, frame: np.ndarray) -> list:
+        """Startuje detekcję na pełnej klatce i NIE czeka. Klatka jest od razu zmniejszana
+        (letterbox = nowa tablica), więc oryginał można dalej używać / zwolnić."""
         full = Box(0, 0, frame.shape[1], frame.shape[0])
         jobs = [(m, m.cfg["imgsz_full"], [full]) for m in self.models if m.cfg.get("imgsz_full")]
-        return self._run(frame, jobs, 1)[0]
+        return self._submit(frame, jobs, "full")
+
+    def full_ready(self, job: list) -> bool:
+        """Czy wynik submit_full() jest gotowy (sprawdzenie bez czekania)?"""
+        return all(model.ready(len(boxes), imgsz, "full") for model, imgsz, boxes, _ in job)
+
+    def collect_full(self, job: list) -> list[VehicleDetection]:
+        """Czeka na wynik submit_full()."""
+        return self._collect(job, 1, "full")[0]
 
     def detect_roi(self, frame: np.ndarray, beacon: Box) -> list[VehicleDetection]:
         """Detekcja na wycinkach wokół jednego koguta."""
@@ -166,18 +195,27 @@ class VehicleDetector:
         return self._run(frame, jobs, len(beacons))
 
     def _run(self, frame: np.ndarray, jobs: list, count: int) -> list[list[VehicleDetection]]:
-        """Wszystkie modele startują razem, potem zbieramy wyniki. Wycinki = widoki, bez kopii klatki."""
+        """Wszystkie modele startują razem, potem zbieramy wyniki."""
+        return self._collect(self._submit(frame, jobs, "roi"), count, "roi")
+
+    def _submit(self, frame: np.ndarray, jobs: list, kind: str) -> list:
+        """Letterbox (wycinki = widoki, bez kopii klatki) i start żądań wszystkich modeli."""
         prepared = []
         for model, imgsz, regions in jobs:
             boxes = [Box(*r.to_int()) for r in regions]
             letterboxed = [letterbox(frame[int(b.y_min):int(b.y_max), int(b.x_min):int(b.x_max)], imgsz)
                            for b in boxes]
-            model.submit([img for img, _ in letterboxed], imgsz)
-            prepared.append((model, imgsz, boxes, letterboxed))
+            model.submit([img for img, _ in letterboxed], imgsz, kind)
+            prepared.append((model, imgsz, boxes, [lb for _, lb in letterboxed]))
+        return prepared
+
+    @staticmethod
+    def _collect(prepared: list, count: int, kind: str) -> list[list[VehicleDetection]]:
+        """Czeka na żądania z _submit() i przelicza wyniki na piksele pełnej klatki."""
         results: list[list[VehicleDetection]] = [[] for _ in range(count)]
-        for model, imgsz, boxes, letterboxed in prepared:
-            for i, out in enumerate(model.collect(len(boxes), imgsz)):
-                results[i].extend(model.to_detections(out, letterboxed[i][1], boxes[i]))
+        for model, imgsz, boxes, letterboxes in prepared:
+            for i, out in enumerate(model.collect(len(boxes), imgsz, kind)):
+                results[i].extend(model.to_detections(out, letterboxes[i], boxes[i]))
         return results
 
 

@@ -9,6 +9,10 @@ pełnoklatkowa znajduje pojazdy i:
    znanego z pełnej klatki – mniej wywołań sieci, wyższy FPS.
 
 Koszt: jedna inferencja co interval_s (np. 0.25 s), niezależnie od liczby kandydatów.
+Z `async_inference: true` żądanie wysłane w klatce N odbieramy w pierwszej klatce, w której wynik
+jest GOTOWY (sprawdzenie bez czekania) – sieć liczy w tle, gdy pipeline dekoduje i szuka migających
+świateł. Czekamy tylko wtedy, gdy wypada następne żądanie, a poprzednie wciąż się liczy.
+Największy zysk, gdy model pełnoklatkowy działa na GPU/NPU (`device_full`), a reszta na CPU.
 interval_s = 0 -> ścieżka wyłączona, pipeline działa jak wcześniej.
 """
 from __future__ import annotations
@@ -35,22 +39,40 @@ class FullFrameScout:
         self.roi_only_models = any(m.get("imgsz_roi") and not m.get("imgsz_full") for m in models)
         self.interval = seconds_to_frames(self.params["interval_s"], fps) if self.enabled else 0
         self.max_age = seconds_to_frames(self.params["max_age_s"], fps)
+        self.async_inference = self.params["async_inference"]
         self.detections: list[VehicleDetection] = []
-        self.detected_at: int | None = None
+        self.detected_at: int | None = None      # klatka, Z KTÓREJ pochodzą detekcje
+        self.requested_at: int | None = None     # klatka ostatniego wysłanego żądania
+        self.pending: Any = None                 # żądanie w locie (tryb asynchroniczny)
         self.runs, self.inference_s, self.roi_skipped = 0, 0.0, 0
 
     def is_due(self, frame_id: int) -> bool:
         """Czy w tej klatce wypada detekcja pełnoklatkowa?"""
-        return self.enabled and (self.detected_at is None or frame_id - self.detected_at >= self.interval)
+        return self.enabled and (self.requested_at is None or frame_id - self.requested_at >= self.interval)
 
     def update(self, frame: np.ndarray, frame_id: int) -> bool:
-        """Uruchamia YOLO na pełnej klatce, jeśli wypada. Zwraca True, gdy uruchomiono."""
-        if not self.is_due(frame_id):
-            return False
+        """Odbiera wynik z poprzedniej klatki (async) i wysyła nowe żądanie, jeśli wypada.
+
+        Zwraca True, gdy w tej klatce pojawił się NOWY wynik. `inference_s` = czas czekania
+        pipeline'u na sieć (w trybie async zwykle bliski zera).
+        """
         start = time.perf_counter()
-        self.detections = self.detector.detect(frame)
+        due = self.is_due(frame_id)
+        fresh = self._collect(wait=due)                 # czekamy tylko, gdy trzeba wysłać nowe
+        if due:
+            self.requested_at, self.runs = frame_id, self.runs + 1
+            self.pending = (frame_id, self.detector.submit_full(frame))
+            if not self.async_inference:
+                fresh = self._collect(wait=True)
         self.inference_s += time.perf_counter() - start
-        self.detected_at, self.runs = frame_id, self.runs + 1
+        return fresh
+
+    def _collect(self, wait: bool) -> bool:
+        """Odbiera wynik żądania w locie; bez `wait` tylko wtedy, gdy już jest gotowy."""
+        if self.pending is None or not (wait or self.detector.full_ready(self.pending[1])):
+            return False
+        frame_id, job = self.pending
+        self.detections, self.detected_at, self.pending = self.detector.collect_full(job), frame_id, None
         return True
 
     def fresh(self, frame_id: int) -> list[VehicleDetection]:
