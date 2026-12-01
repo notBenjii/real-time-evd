@@ -107,9 +107,16 @@ def collect(runs: list[Path], per_film: int, min_gap_s: float) -> None:
     out = resolve_path(WORK_DIR)
     for sub in ("review", "frames"):
         (out / sub).mkdir(parents=True, exist_ok=True)
+    done = {f.name.split("__f")[0] for f in (out / "frames").glob("*.jpg")}
     for film_dir in sorted(d for run in runs for d in run.iterdir() if (d / "debug.jsonl").exists()):
+        if not (film_dir / "stats.json").exists():
+            log.info("POMIJAM %s – przebieg jeszcze trwa (brak stats.json)", film_dir.name)
+            continue
         stats = json.loads((film_dir / "stats.json").read_text())
         video = resolve_path(stats["video"])
+        if video.stem in done:
+            log.info("POMIJAM %s – już zebrany (przegląd zostaje; od nowa: usuń %s)", video.name, out)
+            continue
         if not video.exists() or not is_negative_film(video, split):
             continue
         picks = thin(alarm_frames(film_dir / "debug.jsonl", stats["video_fps"], min_gap_s), per_film, rng)

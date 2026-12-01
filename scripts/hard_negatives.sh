@@ -59,7 +59,7 @@ step_run() {
 step_collect() {
   local runs; runs=$(cat "$RUN_DIR_FILE" 2>/dev/null || ls -td outputs/all_* | head -1)   # jeden katalog na linię
   echo "== collect: wycinki z alarmów w:" $runs
-  rm -rf datasets/raw/hard_negatives/review datasets/raw/hard_negatives/frames   # świeży przegląd
+  # Filmy już zebrane są pomijane (Twój przegląd zostaje). Od nowa: rm -rf datasets/raw/hard_negatives/{review,frames}
   $PY scripts/mine_negatives.py collect $runs --per-film "$PER_FILM" --min-gap-s "$MIN_GAP_S" 2>&1 | grep -v objc
 }
 
