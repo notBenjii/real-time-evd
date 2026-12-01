@@ -63,6 +63,16 @@ def test_yes_without_vehicle_fallback_or_veto():
     assert not run([cand(0.9)], [], **{"cascade.veto_enabled": True})[0][0].alarm
 
 
+def test_default_config_requires_car_and_lightbar(monkeypatch):
+    """Domyślnie (bez presetu `mechanika`): alarm tylko z autem pod plamą i wykrytym kogutem."""
+    from src.config import PRESET_ENV
+    monkeypatch.delenv(PRESET_ENV, raising=False)
+    lightbar = VehicleDetection(Box(298, 98, 322, 110), "lightbar", 0.9)
+    assert run([cand(0.9)], [VEHICLE, lightbar])[0][0].alarm                 # auto + kogut
+    assert not run([cand(0.9)], [lightbar])[0][0].alarm                      # latarnia: kogut bez auta
+    assert not run([cand(0.9)], [VEHICLE])[0][0].alarm                       # światło auta bez koguta
+
+
 def test_suppress_role_rejects():
     light = VehicleDetection(Box(295, 90, 325, 130), "traffic_light", 0.9)
     d = run([cand(0.9)], [VEHICLE, light])[0][0]

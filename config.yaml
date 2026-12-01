@@ -388,8 +388,7 @@ detector:
         expand_up: 1.5
         expand_down: 1.5
     car_model:              # zwykłe auta COCO (car/bus/truck) – plama MUSI leżeć na dachu jakiegoś auta
-      enabled: false        # (latarnie, reklamy, znaki nie leżą na aucie -> odpadają); traffic_light = suppress
-                            # włącza wariant D: bash scripts/check_quality.sh --variant D
+      enabled: true         # (latarnie, reklamy, znaki nie leżą na aucie -> odpadają); traffic_light = suppress
       model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
       num_model_classes: 80
       names: {2: car, 5: bus, 7: truck, 9: traffic_light}
@@ -467,10 +466,10 @@ match:
 # --- Kaskada decyzyjna ---------------------------------------------------------
 cascade:
   verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
-  require_lightbar: false   # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
-  veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
+  require_lightbar: true    # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
+  veto_enabled: true        # YES bez auta pod plamą = brak alarmu (latarnie, reklamy, znaki)
   fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
-    enabled: true
+    enabled: false          # wyłączone: KAŻDY alarm wymaga wykrytego auta (car_model / vehicle_model)
     only_in_light_modes: [night]    # tryb oświetlenia z części A; w dzień pojazd musi być wykryty
                                     # (zmierzch odpada: dzienne nagrania bywają ocenione jako „dusk”)
     allow_unknown_light_mode: true  # źródło bez trybu oświetlenia (np. atrapa) -> fallback wolno
@@ -581,6 +580,11 @@ presets:
     detector.models.vehicle_model.device_full: GPU   # pełna klatka (async, liczy się w tle)
     detector.models.lightbar_model.device: GPU       # kogut na wycinkach
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
+  mechanika:                # testy i film syntetyczny: na nim NIE MA aut, więc wyłączamy wymóg auta pod plamą
+    detector.models.car_model.enabled: false   # (tests/conftest.py, offline_smoke_test.sh); stara kaskada:
+    cascade.require_lightbar: false            # alarm z samych cech + fallback ramki pojazdu w nocy
+    cascade.veto_enabled: false
+    cascade.fallback_box.enabled: true
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:
