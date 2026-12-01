@@ -60,6 +60,9 @@ class PreAIConfig:
     day_strong_s_min: int
     day_strong_v_min: int
     day_min_blob_area: int
+    day_blue_halo_s_min: int
+    day_blue_strong_s_min: int
+    day_blue_min_blob_area: int
     # blobs – ekstrakcja plam
     core_dilate_px: int
     blob_join_px: int
@@ -74,6 +77,7 @@ class PreAIConfig:
     ego_downscale: int
     ego_min_response: float
     ego_max_shift_frac: float
+    ego_deadzone_px: float
     # tracking
     track_window_s: float
     track_window_min_frames: int
@@ -138,6 +142,9 @@ class PreAIConfig:
     halo_v_min_factor: float
     small_blob_px: Pair
     small_blob_min_factor: float
+    red_lowsnr_snr: float
+    red_core_min_ratio: float
+    red_lowsnr_penalty: float
     # relations – belka, wig-wag, odbicia
     pulsing_min_hz: float
     pearson_min_len: int
@@ -149,6 +156,7 @@ class PreAIConfig:
     pair_hz_tol: float
     pair_hz_rel: float
     pair_min_abs_corr: float
+    pair_min_snr: float
     lightbar_bonus: float
     wigwag_r: float
     wigwag_span: float
@@ -160,6 +168,7 @@ class PreAIConfig:
     refl_hz_tol: float
     refl_hz_rel: float
     refl_corr_min: float
+    refl_max_brightness_ratio: float
     # aggregation – frame_probability i mapa 9x16
     dark_frame_factor: float
     grid_decay: float
@@ -169,6 +178,7 @@ class PreAIConfig:
     blue_red_min_prob: float
     blue_red_bonus: float
     amber_weight: float
+    color_frame_weight: dict
     # output – zdarzenia, pakiety, ROI
     prob_threshold: float
     event_gap_s: float

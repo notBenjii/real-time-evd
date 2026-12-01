@@ -61,4 +61,7 @@ class SceneAnalyzer:
         lim = self.cfg.ego_max_shift_frac
         if resp < self.cfg.ego_min_response or abs(dx) > lim * self.sw or abs(dy) > lim * self.sh:
             return 0.0, 0.0                                     # noc, jednolite tło
-        return dx * self.sx, dy * self.sy
+        dx, dy = dx * self.sx, dy * self.sy
+        if abs(complex(dx, dy)) < self.cfg.ego_deadzone_px:
+            return 0.0, 0.0                                     # np. auto przejeżdża przez statyczny kadr
+        return dx, dy

@@ -7,7 +7,7 @@ import numpy as np
 
 from .blobs import Detection
 from .flicker_analysis import FFTTables, bursts, freq_score, half_period_hz, hysteresis, spectrum
-from .pre_ai_config import BLUE, PreAIConfig
+from .pre_ai_config import BLUE, RED, PreAIConfig
 
 
 class TrackState:
@@ -115,9 +115,17 @@ class TrackScorer:
         p *= cfg.quality_base + (1.0 - cfg.quality_base) * self._quality(t)
         if t.duty > cfg.steady_duty:
             p *= cfg.steady_penalty                      # świeci prawie cały czas
+        if self._red_paint_like(t):
+            p *= cfg.red_lowsnr_penalty                  # lakier / odblask, nie lampa
         if t.miss > self.miss_grace:                     # zgaszony dłużej niż przerwa stroboskopu
             p *= max(0.0, 1.0 - (t.miss - self.miss_grace) / (self.max_miss - self.miss_grace + 1))
         return min(1.0, p)
+
+    def _red_paint_like(self, t: TrackState) -> bool:
+        """Czerwona plama bez prześwietlonego rdzenia i bez czystego rytmu (niski SNR)."""
+        cfg = self.cfg
+        core_ratio = t.core_hits / max(1, t.hits)
+        return t.color == RED and t.snr < cfg.red_lowsnr_snr and core_ratio < cfg.red_core_min_ratio
 
     def _purity_factor(self, t: TrackState, n: int) -> float:
         """Płaskie widmo (np. słońce przez drzewa) karane; wielobłysk i rozgrzewka – osobno."""

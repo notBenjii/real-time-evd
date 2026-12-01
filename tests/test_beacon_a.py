@@ -8,11 +8,15 @@ import numpy as np
 import pytest
 
 from scripts.make_synthetic_video import BEACON_LEFT, BLINKER, draw_frame
+from src.beacon_a.blobs import Detection, build_mode_params
 from src.beacon_a.contracts import GRID_COLS, GRID_ROWS, CandidatePacket, LightTrack
 from src.beacon_a.flicker import FlickerBeaconSource
-from src.beacon_a.pre_ai_config import PreAIConfig, load_pre_ai_config
+from src.beacon_a.pre_ai_config import BLUE, DAY, DUSK, RED, PreAIConfig, load_pre_ai_config
 from src.beacon_a.pre_ai_pipeline import PreAIPipeline, PreAISession
+from src.beacon_a.relations import apply_relations
 from src.beacon_a.roi import compute_ai_roi
+from src.beacon_a.scene import SceneAnalyzer
+from src.beacon_a.track_state import TrackScorer, TrackState
 from src.config import load_config
 from src.interface.beacon_source import create_beacon_source
 
@@ -195,6 +199,70 @@ def test_session_yields_packets_from_video(tmp_path):
     p = packets[-1]
     assert p.frame_bgr.shape == (H, W, 3) and p.spatial_prob_grid.shape == (GRID_ROWS, GRID_COLS)
     assert p.active_event_id >= 1 and p.tracks and p.get_roi_crop().shape[0] == p.get_roi_crop().shape[1]
+
+
+# --------------------------------------------------------------------------- poprawki z analizy klatek
+def _state(tid: int, color: int, x: float, y: float, snr: float = 3.0, val: float = 200.0, hz: float = 4.0,
+           core: bool = True, phase: float = 0.0) -> TrackState:
+    """Tor z gotowymi cechami (bez przechodzenia przez wideo)."""
+    t = TrackState(tid, color, Detection(x, y, 8, 8, 200.0, val, core, 0.0), 0, 27, 0.0, 0.0)
+    t.series = (np.sin(2 * np.pi * hz * np.arange(27) / FPS + phase) > 0).astype(np.float32)
+    t.hz, t.snr, t.rng, t.base_prob, t.hits, t.core_hits = hz, snr, 1.0, 0.6, 20, 20 if core else 0
+    return t
+
+
+def test_ego_deadzone_ignores_small_shift():
+    rng = np.random.default_rng(1)
+    base = cv2.GaussianBlur(rng.integers(0, 255, (H, W + 40, 3), dtype=np.uint8), (0, 0), 3)
+    cfg = dataclasses.replace(PRE, ego_deadzone_px=3.0)   # pomiar na 1/2 rozdzielczości: 1 px ≈ 1–2 px
+    scene_a = SceneAnalyzer(H, W, cfg)
+    scene_a.observe(np.ascontiguousarray(base[:, 20:20 + W]))
+    scene_a.observe(np.ascontiguousarray(base[:, 21:21 + W]))          # drobne drganie < martwej strefy
+    assert scene_a.ego_shift() == (0.0, 0.0)
+    scene_a.observe(np.ascontiguousarray(base[:, 29:29 + W]))          # 8 px – prawdziwy ruch kamery
+    assert abs(scene_a.ego_shift()[0]) >= cfg.ego_deadzone_px
+
+
+def test_cloudy_day_luma_is_day_mode():
+    scene_d = SceneAnalyzer(H, W, PRE)
+    for _ in range(30):
+        scene_d.observe(np.full((H, W, 3), 132, np.uint8))
+    assert PRE.luma_day < 132 and scene_d.mode == DAY
+
+
+def test_day_mode_relaxes_blue_halo_only():
+    modes = build_mode_params(PRE)
+    halo_s = lambda mode, c: int(modes[mode].ranges[c][0][0][1])
+    assert halo_s(DAY, BLUE) == PRE.day_blue_halo_s_min < halo_s(DAY, RED)
+    assert halo_s(DUSK, BLUE) == PRE.halo_s_min
+
+
+@pytest.mark.parametrize("core,snr,penalized", [(False, 1.0, True), (True, 1.0, False), (False, 3.0, False)])
+def test_red_paint_penalty(core, snr, penalized):
+    scorer = TrackScorer(FPS, 27, 18, 7, PRE)
+    assert scorer._red_paint_like(_state(1, RED, 100, 50, snr=snr, core=core)) is penalized
+
+
+def test_pair_requires_some_clean_rhythm():
+    lo = PRE.pair_min_snr / 2
+    weak = [_state(1, RED, 100, 50, snr=lo), _state(2, RED, 130, 50, snr=lo)]
+    apply_relations(weak, PRE, W, H)
+    assert all(t.group == -1 for t in weak), "dwa tory z płaskim widmem to nie belka"
+    clean = [_state(1, RED, 100, 50), _state(2, RED, 130, 50)]
+    apply_relations(clean, PRE, W, H)
+    assert clean[0].group == clean[1].group != -1
+
+
+@pytest.mark.parametrize("dy_frac,lower_val,is_refl", [
+    (0.20, 120.0, True),     # nisko i ciemniej → odbicie w jezdni
+    (0.20, 220.0, False),    # równie jasne → lampa w zderzaku, nie odbicie
+    (0.06, 120.0, False),    # za blisko w pionie → nie odbicie
+])
+def test_reflection_rules(dy_frac, lower_val, is_refl):
+    upper = _state(1, BLUE, 300, 40, val=200.0)
+    lower = _state(2, BLUE, 300, 40 + dy_frac * H, val=lower_val)
+    apply_relations([upper, lower], PRE, W, H)
+    assert lower.is_reflection is is_refl and not upper.is_reflection
 
 
 # --------------------------------------------------------------------------- zasady CONTRIBUTING.md

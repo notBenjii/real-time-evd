@@ -11,7 +11,7 @@ import numpy as np
 
 from .blobs import BlobDetector, Detection
 from .contracts import COLOR_CATEGORY, COLOR_NAMES, GRID_COLS, GRID_ROWS, LightTrack
-from .pre_ai_config import AMBER, BLUE, COLORS, DUSK, RED, PreAIConfig
+from .pre_ai_config import AMBER, BLUE, COLOR_KEYS, COLORS, DUSK, RED, PreAIConfig
 from .relations import apply_relations
 from .track_state import TrackScorer, TrackState
 
@@ -170,7 +170,8 @@ class LightBlobTracker:
         """Niebiesko-czerwona część grupy: noisy-OR najlepszych lamp + bonus za oba kolory."""
         cfg = self.cfg
         q = 1.0
-        for p in sorted((p for t, p in members if t.color != AMBER), reverse=True)[: cfg.group_top_k]:
+        weighted = (p * cfg.color_frame_weight[COLOR_KEYS[t.color]] for t, p in members if t.color != AMBER)
+        for p in sorted(weighted, reverse=True)[: cfg.group_top_k]:
             q *= 1.0 - p
         colors = {t.color for t, p in members if p > cfg.blue_red_min_prob}
         if BLUE in colors and RED in colors:

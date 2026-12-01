@@ -38,11 +38,18 @@ def _scan_pairs(live: list[TrackState], cfg: PreAIConfig, frame_w: int, frame_h:
             ddx, ddy, size = abs(a.x - b.x), abs(a.y - b.y), max(a.w, a.h, b.w, b.h)
             if ddy >= refl_dy and ddx <= max(refl_dx, cfg.refl_dx_size_mult * size):
                 upper, lower = (a, b) if a.y < b.y else (b, a)
-                if not upper.is_reflection and _similar_flicker(a, b, cfg):
+                if _is_reflection_of(lower, upper, cfg):
                     lower.is_reflection = True
             elif ddy < row_dy and ddx <= max(row_dx, cfg.pair_dx_size_mult * size):
                 pairs.append((i, j))
     return pairs
+
+
+def _is_reflection_of(lower: TrackState, upper: TrackState, cfg: PreAIConfig) -> bool:
+    """Odbicie w jezdni: ten sam rytm i CIEMNIEJSZE od źródła (lampa w zderzaku świeci równie mocno)."""
+    if upper.is_reflection or lower.val_ema >= cfg.refl_max_brightness_ratio * upper.val_ema:
+        return False
+    return _similar_flicker(lower, upper, cfg)
 
 
 def _similar_flicker(a: TrackState, b: TrackState, cfg: PreAIConfig) -> bool:
@@ -66,7 +73,8 @@ def _link_row_pair(a: TrackState, b: TrackState, i: int, j: int, parent: list[in
         a.wigwag_r, b.wigwag_r = min(a.wigwag_r, r), min(b.wigwag_r, r)
     speed = max(math.hypot(a.dx, a.dy), math.hypot(b.dx, b.dy))
     same_motion = math.hypot(a.dx - b.dx, a.dy - b.dy) <= max(cfg.pair_vel_tol_px, cfg.pair_vel_rel * speed)
-    if same_motion and same_f and abs(r) >= cfg.pair_min_abs_corr:
+    clean = max(a.snr, b.snr) >= cfg.pair_min_snr          # oba z płaskim widmem → nie belka
+    if same_motion and same_f and clean and abs(r) >= cfg.pair_min_abs_corr:
         parent[_find(parent, i)] = _find(parent, j)
 
 
