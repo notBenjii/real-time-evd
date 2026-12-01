@@ -74,8 +74,9 @@ def test_train_export_matches_sklearn_and_runs_in_classifier(tmp_path):
     w, b = folded_weights(model)
     xml = tmp_path / "fc" / "feature_classifier.xml"
     save(build_openvino(w, b), w, b, {}, {}, xml)
-    ov_prob = ov.Core().compile_model(xml, "CPU")({0: x})[0][:, 0]
-    assert np.allclose(ov_prob, model.predict_proba(x)[:, 1], atol=1e-4)     # OpenVINO == sklearn
+    ov_prob = ov.Core().compile_model(xml, "CPU", {"INFERENCE_PRECISION_HINT": "f32"})({0: x})[0][:, 0]
+    diff = np.abs(ov_prob - model.predict_proba(x)[:, 1]).max()
+    assert diff < 1e-4, f"OpenVINO != sklearn (maks. różnica {diff})"
     params = merge_overrides(load_config(), {"feature_classifier.mode": "model",
                                              "feature_classifier.model_xml": str(xml)})["feature_classifier"]
     classifier = FeatureClassifier(params, fps=30)

@@ -145,7 +145,9 @@ class LearnedModel:
         if names is not None and names != FEATURE_NAMES:
             raise ValueError(f"{path}: model trenowano na innych cechach niż obecne (src/fusion/feature_vector.py)"
                              f" – wytrenuj go ponownie")
-        self.request = ov.Core().compile_model(path, device).create_infer_request()
+        # f32 wprost: na procesorach z bf16 (np. Xeon) OpenVINO domyślnie liczy w bf16, co przy
+        # regresji logistycznej z dużymi wagami zmienia p(kogut). Model jest malutki – f32 nic nie kosztuje.
+        self.request = ov.Core().compile_model(path, device, {"INFERENCE_PRECISION_HINT": "f32"})             .create_infer_request()
         log.info("Klasyfikator cech: %s na %s", path, device)
 
     def probability(self, cand: BeaconCandidate, frame_h: int) -> float:
