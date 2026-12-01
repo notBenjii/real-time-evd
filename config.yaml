@@ -73,8 +73,12 @@ beacon_a:
                             # kogut zawsze jest na pojeździe. Wymaga full_frame.interval_s > 0 i focus_rois: true
   roof_only_modes: [day, dusk]  # tylko w dzień/zmierzch – w nocy YOLO często nie widzi auta, a kaskada
                                 # pozwala na alarm z samego koguta (fallback); w nocy działają reguły kolorów
-  min_flashes: 3             # kandydat tylko po >= 3 błyskach albo ze zmierzonym rytmem (FFT) – 1–2 mrugnięcia
+  min_flashes: 3             # kandydat dopiero po >= 3 błyskach toru (bez wyjątków, także przy FFT) – 1–2 mrugnięcia
                              # (niebo między drzewami, odblask, znak przy ruchu kamery) to nie kogut
+  confirm_s: 0.2             # poczekalnia: nowy kandydat idzie do kaskady/YOLO dopiero, gdy jego tor przez tyle
+                             # sekund przechodzi filtry Pre-AI; zniknie/odpadnie wcześniej = YOLO go nie widzi
+  max_missed_s: 0.2          # tor niewidziany dłużej = nieaktualna pozycja (fałszywka ZA jadącym autem)
+  confirm_gap_frames: 2      # dopuszczalna przerwa w poczekalni (kogut ma fazy zgaszone)
   amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
   amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
   night_red_min_purity: 0.45  # w nocy czerwony tylko z wyraźnym rytmem (tylne lampy / STOP migają bez rytmu)…
@@ -582,6 +586,13 @@ presets:
   demo:                     # laptop Intel na prezentacji: sieci na iGPU, CPU dla części A i dekodowania
     detector.models.vehicle_model.device_full: GPU   # pełna klatka (async, liczy się w tle)
     detector.models.lightbar_model.device: GPU       # kogut na wycinkach
+  demo_x264:                # jak demo, ale wideo kodowane programowo (libx264): sprzętowy koder QSV dzieli
+    detector.models.vehicle_model.device_full: GPU   # iGPU z sieciami – na Core Ultra 7 155H z wideo
+    detector.models.lightbar_model.device: GPU       # demo+QSV ~40 FPS, demo+x264 ~40–45, cpu+QSV ~47
+    output.video_codecs: [libx264]                   # (docs/BENCHMARKS.md, sekcja 5); na 165U do zmierzenia
+  demo_npu:                 # jak demo, ale model kogutów na NPU (stały rozmiar wejścia 384 – NPU tego wymaga);
+    detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
+    detector.models.lightbar_model.device: NPU
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
   mechanika:                # testy i film syntetyczny: na nim NIE MA aut, więc wyłączamy wymóg auta pod plamą
     detector.models.car_model.enabled: false   # (tests/conftest.py, offline_smoke_test.sh); stara kaskada:
