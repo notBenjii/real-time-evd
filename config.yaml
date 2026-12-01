@@ -468,14 +468,19 @@ output:
     show_rejected: false
     show_mask: true         # zarys maski statycznej (OSD, maska auta)
     alarm_banner: true      # duży napis EMERGENCY przy alarmie
+    explain: false          # tryb „wyjaśnij”: KAŻDY kandydat części A z werdyktem i powodem
+                            # (CLI: --explain; frontend: przełącznik w panelu bocznym)
     show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
     colors:                 # BGR per rola
       vehicle: [0, 200, 0]
       alarm: [0, 0, 255]
-      lightbar: [0, 200, 255]
+      lightbar: [255, 230, 0]          # turkusowy (BGR) – inny niż żółty „odrzucony”
       suppress: [200, 200, 200]
       candidate: [255, 150, 0]
       mask: [255, 0, 255]
+      explain_alarm: [0, 0, 255]        # tryb „wyjaśnij”: kogut -> alarm
+      explain_rejected: [0, 220, 255]   # możliwy kogut, odrzucony po weryfikacji (żółty)
+      explain_no: [150, 150, 150]       # odrzucony od razu po cechach migania (szary)
 
 # --- Ewaluacja KPI (scripts/eval_video.py, scripts/label_intervals.py) ------------
 evaluation:
