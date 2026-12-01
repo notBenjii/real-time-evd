@@ -71,6 +71,12 @@ beacon_a:
                             # pewność klatki < min_frame_prob
   roof_only: true           # kandydaci TYLKO na dachu pojazdu z detekcji pełnoklatkowej (full_frame.focus_rois);
                             # kogut zawsze jest na pojeździe. Wymaga full_frame.interval_s > 0 i focus_rois: true
+  roof_only_modes: [day, dusk]  # tylko w dzień/zmierzch – w nocy YOLO często nie widzi auta, a kaskada
+                                # pozwala na alarm z samego koguta (fallback); w nocy działają reguły kolorów
+  amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
+  amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
+  night_red_min_purity: 0.45  # w nocy czerwony tylko z wyraźnym rytmem (tylne lampy / STOP migają bez rytmu)…
+  night_red_wigwag_r: -0.35   # …albo naprzemienny z inną lampą (korelacja poniżej) lub wielobłysk
   pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
   profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
   debug:                    # tylko run_standalone.py --save-debug

@@ -399,3 +399,37 @@ def test_white_flashes_ignored_at_night(modes, expect_white):
         saw_white |= any(t.color == 3 for t in pipe.tracker._tracks.values())
     assert pipe.scene.mode == "night"
     assert saw_white is expect_white
+
+
+def test_roof_only_off_outside_roof_only_modes():
+    """W trybie spoza roof_only_modes (np. noc) kaskada pozwala na alarm z samego koguta – filtr nie tnie."""
+    cfg = {**CFG, "beacon_a": {**CFG["beacon_a"], "roof_only": True, "roof_only_modes": []}}
+    src = PreAIBeaconSource(cfg)
+    src.configure(FPS, None)
+    src.set_focus_rois([])
+    cands = []
+    for i in range(int(5 * FPS)):
+        cands += src.get_candidates(draw_frame(i / FPS, 2.0, 5.0), i, i / FPS)
+    assert cands
+
+
+# --------------------------------------------------------------------------- reguły kolorów (amber bonus, red w nocy z rytmem)
+def _cand(color, x, purity=None, **extra):
+    from src.types import BeaconCandidate, BeaconFeatures, Box
+    return BeaconCandidate(0, Box.from_center(x, 100, 10, 10), 0.9, 0,
+                           BeaconFeatures(flicker_score=purity, color=color, extra=extra))
+
+
+@pytest.mark.parametrize("cands,mode,kept", [
+    ([_cand("amber", 100)], "day", []),                                  # sam pomarańczowy → odpada
+    ([_cand("amber", 100), _cand("blue", 150)], "day", ["amber", "blue"]),  # przy niebieskim → zostaje
+    ([_cand("amber", 100), _cand("blue", 600)], "day", ["blue"]),        # niebieski daleko → amber odpada
+    ([_cand("red", 100, purity=0.1)], "night", []),                      # czerwony w nocy bez rytmu → odpada
+    ([_cand("red", 100, purity=0.1)], "day", ["red"]),                   # w dzień reguła nie działa
+    ([_cand("red", 100, purity=0.8)], "night", ["red"]),                 # czysty rytm → zostaje
+    ([_cand("red", 100, is_multi_flash=True)], "night", ["red"]),        # wielobłysk → zostaje
+    ([_cand("red", 100, wigwag_corr=-0.8)], "night", ["red"]),           # naprzemienność (wig-wag) → zostaje
+])
+def test_color_rules(cands, mode, kept):
+    src = PreAIBeaconSource(CFG)
+    assert [c.features.color for c in src._color_rules(cands, mode, 1000)] == kept
