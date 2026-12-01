@@ -78,6 +78,9 @@ beacon_a:
   confirm_s: 0.2             # poczekalnia: nowy kandydat idzie do kaskady/YOLO dopiero, gdy jego tor przez tyle
                              # sekund przechodzi filtry Pre-AI; zniknie/odpadnie wcześniej = YOLO go nie widzi
   max_missed_s: 0.2          # tor niewidziany dłużej = nieaktualna pozycja (fałszywka ZA jadącym autem)
+  roof_min_score: 0.35       # światło po filtrach Pre-AI na dachu wykrytego pojazdu: co najmniej UNSURE
+                             # (> feature_classifier.low) – idzie do weryfikacji YOLO zamiast do NO; 0 = wyłączone
+  roof_score_colors: [blue, red]  # podłoga tylko dla kolorów kogutów (biały/pomarańczowy = niebo, odblaski)
   confirm_modes: [night]     # poczekalnia tylko w nocy: w dzień fałszywek już nie ma, a kosztowała czułość
   confirm_gap_frames: 2      # dopuszczalna przerwa w poczekalni (kogut ma fazy zgaszone)
   amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok

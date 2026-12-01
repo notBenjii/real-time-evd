@@ -121,13 +121,28 @@ class PreAIBeaconSource(BeaconSource):
             ran = self.stats.stage2_frames > analysed  # tracker pracował w tej klatce (bramka otwarta)
             focus = self._focus_candidates(frame_id, w, h) if ran and self.focus_rois else []
             mode = self.pipeline.scene.mode
-            return self._confirm(self._color_rules(focus, mode, w), frame_id, timestamp_s, mode)
+            return self._confirm(self._roof_score(self._color_rules(focus, mode, w)), frame_id, timestamp_s, mode)
         extra = {"frame_probability": packet.frame_probability, "light_mode": packet.light_mode,
                  "active_event_id": packet.active_event_id}
         cands = self._roof_only([track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra)
                                  for t in packet.tracks if self._keep(t, self.params["min_track_prob"])],
                                 packet.light_mode)
-        return self._confirm(self._color_rules(cands, packet.light_mode, w), frame_id, timestamp_s, packet.light_mode)
+        return self._confirm(self._roof_score(self._color_rules(cands, packet.light_mode, w)), frame_id, timestamp_s,
+                             packet.light_mode)
+
+    def _roof_score(self, cands: list[BeaconCandidate]) -> list[BeaconCandidate]:
+        """Światło, które przeszło filtry Pre-AI (>= min_flashes błysków, kolory, crest) i leży na dachu wykrytego
+        pojazdu (focus_rois), dostaje co najmniej roof_min_score – strefę UNSURE, czyli weryfikację YOLO
+        (pojazd + model kogutów), zamiast odrzucenia przez sam wynik migania. Koguty karetki z 5–12 błyskami
+        miały track_prob 0.10–0.17 (strefa NO) i YOLO ich w ogóle nie widziało. Tylko kolory roof_score_colors:
+        białe/pomarańczowe na „dachu” to często niebo między drzewami albo odblask, gdy model pojazdów
+        widzi pojazd w drzewach/domach."""
+        floor = self.params["roof_min_score"]
+        if not self.focus_rois or floor <= 0:
+            return cands
+        return [dataclasses.replace(c, score=max(c.score, floor))
+                if c.features.color in self.params["roof_score_colors"]
+                and any(roi.contains_point(*c.box.center) for roi in self.focus_rois) else c for c in cands]
 
     def _confirm(self, cands: list[BeaconCandidate], frame_id: int, t: float,
                  light_mode: str = "night") -> list[BeaconCandidate]:
