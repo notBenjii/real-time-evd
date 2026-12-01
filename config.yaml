@@ -17,6 +17,27 @@ video:
   queue_size: 3             # dekodowanie w osobnym wątku, max tyle klatek w kolejce
   low_fps_threshold: 20     # poniżej: częstotliwość migania mało wiarygodna (ostrzeżenie)
 
+# --- Maska statyczna (kamery samochodowe): obszary, których nie analizujemy ---------
+static_mask:
+  enabled: true
+  bottom_fraction: 0.08     # dolny pas kadru (maska auta, deska) – ułamek wysokości
+  rects: []                 # dodatkowe prostokąty [x0, y0, x1, y1] jako ułamki kadru (0–1)
+  auto_osd:                 # automatyczne wykrywanie OSD (data/godzina/prędkość)
+    enabled: true
+    max_analysis_s: 5.0     # najdłużej tyle sekund od początku filmu
+    sample_every_s: 0.2     # co ile analizujemy klatkę
+    min_moving_samples: 10  # tyle próbek z ruchem sceny wystarczy do decyzji
+    analysis_height: 270    # analiza na zmniejszonej klatce
+    static_diff: 8          # zmiana jasności poniżej = piksel nieruchomy
+    min_scene_motion: 0.05  # min. ułamek zmienionych pikseli, by próbka się liczyła (auto jedzie)
+    edge_threshold: 60      # siła krawędzi (Laplasjan) typowa dla tekstu OSD
+    min_edge_ratio: 0.6     # piksel jest krawędzią w >= 60% próbek
+    min_stable_ratio: 0.9   # ...i nieruchomy w >= 90% próbek
+    border_fraction: 0.3    # OSD szukamy tylko w górnych/dolnych 30% kadru
+    min_area_fraction: 0.0005
+    max_area_fraction: 0.08 # większe bloki to nie OSD
+    margin_fraction: 0.15   # zapas wokół bloku tekstu
+
 # --- Skąd biorą się kandydaci (część A) --------------------------------------
 beacon:
   # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
@@ -27,14 +48,15 @@ beacon:
 beacon_mock:
   min_value: 200            # minimalna jasność V (HSV, 0–255) piksela światła
   min_saturation: 120       # minimalne nasycenie S – odcina białe latarnie/niebo
-  min_frame_diff: 40        # minimalna zmiana jasności między klatkami (miganie)
   min_blob_area_px: 270     # [px² przy 1080p] mniejsze plamy to szum
   max_blob_area_frac: 0.05  # większe plamy (ułamek klatki) to np. odbicia słońca
-  max_candidates: 10        # ile najjaśniejszych plam zwracamy na klatkę
+  max_candidates: 10        # ile najlepszych kandydatów zwracamy na klatkę
   morph_kernel_px: 15       # [px przy 1080p] domknięcie morfologiczne, łączy fragmenty koguta
-  score_diff_scale: 120.0   # różnica jasności dająca score = 1
-  history_s: 2.0            # jak długo pamiętamy zapalenia (do liczenia częstotliwości)
-  min_onset_gap_s: 0.08     # zapalenia bliżej niż to w czasie = to samo zapalenie
+  track_center_dist_frac: 1.0   # tracker plam: max odległość środków (x przekątna plamy)
+  max_off_s: 0.6            # tor żyje tyle bez plamy (faza „zgaszony” migania)
+  history_s: 2.0            # okno liczenia zapaleń
+  min_onsets: 2             # kandydat dopiero od 2. zapalenia (stałe światła odpadają)
+  score_onsets: 3           # tyle zapaleń w oknie = score 1
 
 # --- Klasy modelu i ich role -------------------------------------------------
 # TERAZ (tymczasowo): yolo11n z COCO – car/bus/truck jako pojazd, traffic light do wygaszania.
@@ -96,6 +118,12 @@ feature_classifier:
   model_xml: "models/feature_classifier/feature_classifier.xml"
   low: 0.3                  # score < low  -> NO
   high: 0.8                 # score >= high -> YES, pomiędzy -> UNSURE
+  led_filter:               # LED-y / PWM (reklamy, światła dzienne, wyświetlacze) – po weryfikacji YOLO
+    enabled: true           # działa, gdy przy plamie NIE ma koguta (rola lightbar) ORAZ:
+    low_in_vehicle_frac: 0.5  # plama w dolnej połowie ramki pojazdu, LUB
+    min_pwm_hz: 10.0        # bardzo szybkie miganie (tylko gdy mierzalne przy danym FPS), LUB
+    max_regularity: 0.4     # nieregularne miganie (flicker_score poniżej)
+    factor: 0.3             # mnożnik score; 0 = od razu odrzucenie
   low_fps_regularity_weight: 0.5   # przy FPS < video.low_fps_threshold: waga regularności migania
                                    # (flicker_score) zamiast niewiarygodnej częstotliwości
   # Reguły: każda mnoży score przez `factor`, jeśli WSZYSTKIE warunki są spełnione.
@@ -171,6 +199,7 @@ output:
   draw:
     show_candidates: true
     show_rejected: false
+    show_mask: true         # zarys maski statycznej (OSD, maska auta)
     show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
     colors:                 # BGR per rola
       vehicle: [0, 200, 0]
@@ -178,6 +207,7 @@ output:
       lightbar: [0, 200, 255]
       suppress: [200, 200, 200]
       candidate: [255, 150, 0]
+      mask: [255, 0, 255]
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:

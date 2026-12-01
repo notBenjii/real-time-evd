@@ -14,8 +14,8 @@ from typing import Any, Callable
 
 from src.fusion.confidence import ConfidenceParts, compute_confidence
 from src.fusion.feature_classifier import FeatureClassifier, Thresholds, Zone
-from src.fusion.match import (ClassRoles, estimate_vehicle_box, find_lightbar, find_vehicle,
-                              is_suppressed)
+from src.fusion.match import (ClassRoles, estimate_vehicle_box, find_containing_vehicle, find_lightbar,
+                              find_vehicle, is_suppressed)
 from src.types import BeaconCandidate, Box, VehicleDetection
 
 # verify(kandydaci) -> {track_id: detekcje YOLO z wycinka wokół koguta}
@@ -47,6 +47,7 @@ class CascadeContext:
     frame_w: int
     frame_h: int
     siren_heard: bool = False
+    thresholds: Thresholds | None = None     # ustawiane przez run_cascade
 
 
 @dataclass
@@ -78,6 +79,14 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
     # --- Wymagany kogut (wariant zapasowy): plama musi leżeć na wykrytym kogucie. ---
     if cfg["cascade"]["require_lightbar"] and lightbar is None:
         return Decision(cand, zone, score, alarm=False, reason="brak koguta (require_lightbar)")
+
+    # --- Filtr LED/PWM: plama nisko na pojeździe / bardzo szybkie lub nieregularne miganie,
+    #     a w pobliżu brak koguta -> obniżamy pewność (może spaść do NO). ---
+    if detections is not None:
+        host = find_containing_vehicle(cand.box, detections, ctx.roles)
+        score *= ctx.classifier.led_factor(cand, host.box if host else None, lightbar is not None)
+        if ctx.thresholds is not None and score < ctx.thresholds.low:
+            return Decision(cand, zone, score, alarm=False, reason="filtr LED/PWM")
 
     # --- Strefa UNSURE: alarm TYLKO, gdy detektor znalazł pojazd pod kogutem. ---
     if zone == Zone.UNSURE and vehicle is None:
@@ -111,6 +120,7 @@ def needs_verification(zone: Zone, cfg: dict[str, Any]) -> bool:
 def run_cascade(candidates: list[BeaconCandidate], thresholds: Thresholds, verify: Verifier,
                 ctx: CascadeContext, funnel: Funnel) -> list[Decision]:
     """Kaskada dla wszystkich kandydatów klatki. Detektor wołany RAZ dla wszystkich (asynchronicznie)."""
+    ctx.thresholds = thresholds
     scores = [ctx.classifier.score(c, ctx.frame_h) for c in candidates]
     zones = [thresholds.zone(s) for s in scores]
     to_verify = [c for c, z in zip(candidates, zones) if needs_verification(z, ctx.config)]
@@ -129,5 +139,6 @@ def update_funnel(funnel: Funnel, decisions: list[Decision], verified: int) -> N
         funnel.add(f"2_strefa_{zone.value}", sum(d.zone == zone for d in decisions))
     funnel.add("3_weryfikacja_YOLO", verified)
     funnel.add("4_wygaszone_suppress", sum(d.reason == "suppress" for d in decisions))
+    funnel.add("4_filtr_LED_PWM", sum(d.reason == "filtr LED/PWM" for d in decisions))
     funnel.add("5_alarm_z_pojazdem", sum(d.alarm and d.vehicle_detected for d in decisions))
     funnel.add("5_alarm_fallback", sum(d.alarm and not d.vehicle_detected for d in decisions))

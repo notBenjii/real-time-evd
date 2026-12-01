@@ -53,6 +53,13 @@ def find_lightbar(beacon: Box, detections: list[VehicleDetection], roles: ClassR
     return max(overlapping, key=lambda d: d.confidence, default=None)
 
 
+def find_containing_vehicle(beacon: Box, detections: list[VehicleDetection],
+                            roles: ClassRoles) -> VehicleDetection | None:
+    """Pojazd (rola vehicle), w którego ramce leży plama – gdziekolwiek, nie tylko na dachu."""
+    inside = [d for d in roles.filter(detections, "vehicle") if d.box.contains_point(*beacon.center)]
+    return max(inside, key=lambda d: d.confidence, default=None)
+
+
 def is_suppressed(beacon: Box, detections: list[VehicleDetection], roles: ClassRoles) -> bool:
     """Czy plama leży w ramce klasy wygaszającej (np. sygnalizacja świetlna)?"""
     return any(d.box.contains_point(*beacon.center) for d in roles.filter(detections, "suppress"))

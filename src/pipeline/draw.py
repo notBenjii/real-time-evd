@@ -49,6 +49,14 @@ def draw_vehicles(frame: np.ndarray, vehicles: list[EmergencyVehicle], cfg: dict
             rect(frame, v.lightbar_box, tuple(cfg["colors"]["lightbar"]), 2)
 
 
+def draw_mask(frame: np.ndarray, mask: Any, color: tuple) -> None:
+    """Zarys obszarów pomijanych (OSD, maska auta) – cienka linia, żeby nie zasłaniać obrazu."""
+    if mask is None or mask.array is None or not mask.array.any():
+        return
+    contours, _ = cv2.findContours(mask.array, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(frame, contours, -1, color, 1, cv2.LINE_AA)
+
+
 def draw_status(frame: np.ndarray, result: FrameResult, fps: float) -> None:
     """Pasek u góry: FPS całego pipeline'u + stan alarmu."""
     cv2.rectangle(frame, (0, 0), (frame.shape[1], 30), (0, 0, 0), -1)
@@ -63,6 +71,8 @@ def annotate(frame: np.ndarray, result: FrameResult, decisions: list[Decision],
              detections: list[VehicleDetection], roles: ClassRoles, fps: float,
              cfg: dict[str, Any]) -> np.ndarray:
     """Rysuje wszystko NA klatce (bez kopii) i ją zwraca."""
+    if cfg["show_mask"]:
+        draw_mask(frame, result.debug.get("static_mask"), tuple(cfg["colors"]["mask"]))
     draw_detections(frame, detections, roles, cfg)
     if cfg["show_candidates"]:
         draw_candidates(frame, decisions, cfg)

@@ -80,3 +80,13 @@ def test_empty_candidates_skip_detector():
     for i in range(10):
         assert not verifier.process(frame, i, i / 30, []).emergency_active
     assert verifier.verifier.inference_runs == 0
+
+
+def test_candidates_in_static_mask_are_dropped():
+    verifier = EmergencyVerifier(CFG, fps=30)
+    frame = np.zeros((360, 640, 3), np.uint8)
+    on_hood = BeaconCandidate(0, Box(300, 345, 320, 352), 0.95, track_id=1, features={"color": "blue"})
+    for i in range(10):
+        assert not verifier.process(frame, i, i / 30, [on_hood]).emergency_active   # dolny pas = maska auta
+    assert verifier.stats()["funnel"]["0b_kandydaci_w_masce"] == 10
+    assert verifier.static_mask.array[350, 310] == 255                               # maska dostępna dla części A

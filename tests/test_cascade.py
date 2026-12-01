@@ -120,3 +120,23 @@ def test_low_fps_trusts_only_slow_frequencies_and_weights_regularity():
     assert clf.score(slow, FRAME_H) == pytest.approx(0.8 * 0.3 * 0.6)       # reguła + kara za nieregularność
     fast = cand(0.8, color="amber", frequency_hz=3.0, flicker_score=1.0)     # 3 Hz >= 10/4 – pomijane
     assert clf.usable_frequency(3.0) is None and clf.score(fast, FRAME_H) == pytest.approx(0.8)
+
+
+def test_led_filter_low_on_vehicle_without_lightbar():
+    low_led = cand(0.9, box=Box(300, 170, 320, 178))                  # dolna część pojazdu (np. listwa LED)
+    d = run([low_led], [VEHICLE])[0][0]
+    assert not d.alarm and d.reason == "filtr LED/PWM"
+
+
+def test_led_filter_irregular_and_fast():
+    irregular = cand(0.9, flicker_score=0.1)
+    assert run([irregular], [VEHICLE])[0][0].reason == "filtr LED/PWM"
+    fast = cand(0.9, frequency_hz=12.0)                                 # bez FPS w klasyfikatorze – mierzalne
+    assert run([fast], [VEHICLE])[0][0].reason == "filtr LED/PWM"
+    assert run([cand(0.9, flicker_score=0.9, frequency_hz=4.0)], [VEHICLE])[0][0].alarm
+
+
+def test_led_filter_skipped_when_lightbar_near():
+    lightbar = VehicleDetection(Box(295, 98, 325, 110), "lightbar", 0.8)
+    overrides = {"classes.roles.lightbar": ["lightbar"], "classes.names": {2: "car", 99: "lightbar"}}
+    assert run([cand(0.9, flicker_score=0.1)], [VEHICLE, lightbar], **overrides)[0][0].alarm

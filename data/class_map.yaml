@@ -21,9 +21,17 @@ target_classes:
   0: siren_vehicle
   1: lightbar
 
+# Scalanie: klatki z kamer samochodowych mają priorytet -> powtarzane (oversampling) wg domeny.
+# Każde źródło ma `domain`; klatki z naszych filmów (scripts/extract_frames.py) = dashcam.
+merge:
+  oversample:
+    dashcam: 3
+    web: 1
+
 sources:
   # --- Kogut + pojazd ----------------------------------------------------------
   rakans_emergency:
+    domain: web
     roboflow: {workspace: rakans-workspace, project: emeregncy-detection, version: null}
     map:
       emergency_car: siren_vehicle
@@ -34,6 +42,7 @@ sources:
     needs_audit: true
 
   pvenu_emergency_vehicle:
+    domain: web
     roboflow: {workspace: object-detection-pvenu, project: emergency-vehicle-vg8ji, version: null}
     map:
       Emergency Vehicle: siren_vehicle
@@ -43,12 +52,14 @@ sources:
 
   # --- Same koguty ---------------------------------------------------------------
   jjmxm_beacons:
+    domain: web
     roboflow: {workspace: vehicles-23wsm, project: emergency-vehicles-jjmxm, version: null}
     map: {}               # TODO: wpisać 5 klas „beacon” -> lightbar (dokładne nazwy z --info)
     drop: []
     lightbar_only: true   # pojazdy na tych zdjęciach NIE są oznaczone -> nie uczą siren_vehicle
 
   ml_finals_lights:
+    domain: web
     roboflow: {workspace: machine-learning-pw2sw, project: machine-learning-finals-ioh5g, version: null}
     map:
       Emergency-Light: lightbar
@@ -56,12 +67,14 @@ sources:
     lightbar_only: true
 
   lightbar_goboy:
+    domain: web
     roboflow: {workspace: project-exsqp, project: lightbar-goboy, version: null}
     map: {}               # TODO: klasy -> lightbar
     drop: []
     lightbar_only: true
 
   lightbar2:
+    domain: web
     roboflow: {workspace: project-exsqp, project: lightbar2, version: null}
     map: {}               # TODO: klasy -> lightbar
     drop: []
@@ -69,6 +82,7 @@ sources:
 
   # --- Do wyciągnięcia z większych zbiorów ------------------------------------------
   aishwarya_emergency2:
+    domain: web
     roboflow: {workspace: aishwarya-s, project: emergency-2, version: null}
     map:
       siren: lightbar
@@ -77,18 +91,21 @@ sources:
     needs_audit: true
 
   bahrain_emergency:
+    domain: web
     roboflow: {workspace: university-of-bahrain-jo5ea, project: emergency-vehicles-det, version: null}
     map: {}               # TODO: 4 klasy -> siren_vehicle (+ lightbar_state, jeśli to podział on/off)
     drop: []
     needs_audit: true
 
   aishwarya_night:
+    domain: web
     roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: null}
     map: {}               # TODO: pojazdy uprzywilejowane -> siren_vehicle
     drop: [car, rickshaw, Not Emer]
     needs_audit: true
 
   stz1b_emergency:
+    domain: web
     roboflow: {workspace: emergencyvehicles, project: emergency_vehicles-stz1b, version: null}
     map: {}               # TODO: klasy pojazdów -> siren_vehicle; Tow_Truck dopiero po audycie
     drop: [Blur, Illumination, Occlusion, Resolution]

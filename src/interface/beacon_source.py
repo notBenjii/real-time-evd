@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from src.pipeline.static_mask import StaticMask
 from src.types import BeaconCandidate, BeaconFeatures, Box  # noqa: F401  (re-eksport dla części A)
 
 
@@ -28,6 +29,16 @@ class BeaconSource(ABC):
     def __init__(self, config: dict[str, Any]) -> None:
         """`config` to cały config.yaml – można dodać własną sekcję, np. `beacon_a:`."""
         self.config = config
+        self.fps: float | None = None
+        self.static_mask: StaticMask | None = None
+
+    def configure(self, fps: float, static_mask: StaticMask | None) -> None:
+        """Wołane przed filmem: FPS i maska statyczna (OSD, maska auta).
+
+        `static_mask.array` (uint8, 255 = pomijaj) jest aktualizowana w trakcie filmu –
+        czytaj ją przy każdej klatce. Nadpisz, jeśli potrzebujesz więcej przygotowań.
+        """
+        self.fps, self.static_mask = fps, static_mask
 
     @abstractmethod
     def get_candidates(self, frame: np.ndarray, frame_id: int,

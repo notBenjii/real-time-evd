@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 import yaml
 
@@ -33,6 +34,7 @@ from src.fusion.temporal import TemporalFilter, group_into_vehicles
 from src.inference.roi_verifier import RoiVerifier
 from src.inference.vehicle_detector import VehicleDetector
 from src.pipeline.draw import annotate
+from src.pipeline.static_mask import StaticMask
 from src.pipeline.timing import FpsMeter, StageTimer
 from src.pipeline.video_io import JsonlWriter, VideoWriter, probe_video
 from src.tracking.tracker import IoUTracker
@@ -72,6 +74,8 @@ class EmergencyVerifier:
         self.funnel = Funnel()
         self.timer = StageTimer()
         self.frames = 0
+        # Maska OSD / maski auta – dostępna dla części A (verifier.static_mask.array).
+        self.static_mask = StaticMask(config["static_mask"], fps)
         self.warnings = low_fps_warnings(fps, config["video"]["low_fps_threshold"])
         for warning in self.warnings:
             log.warning(warning)
@@ -81,6 +85,9 @@ class EmergencyVerifier:
         """Wynik dla jednej klatki (BGR uint8, pełna rozdzielczość, tylko do odczytu)."""
         self.frames += 1
         self.funnel.add("0_klatki")
+        with self.timer.stage("1b_maska_statyczna"):
+            self.static_mask.update(frame, frame_id)
+            candidates = self._outside_mask(candidates)
         decisions = []
         if not candidates:
             # Nic nie miga – żadnych obliczeń, tylko histereza (żeby alarm mógł zgasnąć).
@@ -89,6 +96,12 @@ class EmergencyVerifier:
         else:
             decisions = self._run_cascade(frame, frame_id, candidates)
         return self._finish(frame_id, timestamp_s, decisions)
+
+    def _outside_mask(self, candidates: list[BeaconCandidate]) -> list[BeaconCandidate]:
+        """Odrzuca kandydatów w obszarach pomijanych (OSD, maska auta)."""
+        kept = [c for c in candidates if not self.static_mask.contains(c.box)]
+        self.funnel.add("0b_kandydaci_w_masce", len(candidates) - len(kept))
+        return kept
 
     def _run_cascade(self, frame: np.ndarray, frame_id: int, candidates: list[BeaconCandidate]) -> list:
         with self.timer.stage("2_tracking"):
@@ -104,7 +117,8 @@ class EmergencyVerifier:
             vehicles = group_into_vehicles(active, self.config["temporal"]["group_iou"])
         detections = self.verifier.last_detections if decisions else []
         result = FrameResult(frame_id, timestamp_s, vehicles, scale=self.scale,
-                             debug={"decisions": decisions, "detections": detections})
+                             debug={"decisions": decisions, "detections": detections,
+                                    "static_mask": self.static_mask})
         self.funnel.add("6_klatki_z_alarmem", int(result.emergency_active))
         return result
 
@@ -116,6 +130,7 @@ class EmergencyVerifier:
                 "stage_ms_per_frame": dict(sorted(times.items())),
                 "yolo_roi_runs": self.verifier.inference_runs,
                 "warnings": self.warnings,
+                "osd_boxes": [b.to_list() for b in self.static_mask.osd_boxes],
                 "funnel": dict(sorted(self.funnel.counts.items()))}
 
 
@@ -145,6 +160,7 @@ class OutputWriter:
         self.video: VideoWriter | None = None
         self.fps_meter = FpsMeter(config["output"]["fps_window_s"])
         self.current_fps, self.frames = 0.0, 0
+        self.static_mask: StaticMask | None = None
         self.timer = StageTimer()
         self.roles = ClassRoles(config["classes"])
 
@@ -155,6 +171,7 @@ class OutputWriter:
 
     def write(self, frame: np.ndarray, result: FrameResult, annotate_frame: bool = False) -> np.ndarray | None:
         """Zapisuje wynik klatki. Zwraca klatkę z adnotacjami (gdy powstała) – np. do podglądu."""
+        self.static_mask = result.debug.get("static_mask", self.static_mask)
         with self.timer.stage("5a_jsonl"):
             self.jsonl.write(json.dumps(result.to_dict()))
         annotated = None
@@ -186,6 +203,8 @@ class OutputWriter:
         if self.video is not None:
             self.video.close()
         stats = self._build_stats(extra_stats or {}, wall_time_s)
+        if self.static_mask is not None and self.static_mask.array is not None:
+            cv2.imwrite(str(self.out_dir / "static_mask.png"), self.static_mask.array)
         stats_path = self.out_dir / "stats.json"
         stats_path.write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
         (self.out_dir / "config_used.yaml").write_text(

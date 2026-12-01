@@ -85,6 +85,11 @@ reader.close()
 writer.close(verifier.stats())
 ```
 
+**Maska statyczna** (OSD z datą/prędkością wykrywane automatycznie w pierwszych sekundach,
+dolny pas kadru z maską auta, prostokąty z configu): `verifier.static_mask.array`
+(uint8, 255 = pomijaj). Kandydatów w masce i tak odrzucamy. Miganie liczcie dla **śledzonych
+plam** (`src.tracking.tracker.IoUTracker`), nie dla stałych pikseli – kamera się rusza.
+
 Własne dekodowanie (np. PyAV) też działa: wtedy `scale` = (szerokość oryginału / szerokość
 podanej klatki, to samo dla wysokości), a `fps` ze strumienia.
 

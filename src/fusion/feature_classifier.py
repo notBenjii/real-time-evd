@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from src.types import BeaconCandidate
+from src.types import BeaconCandidate, Box
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +76,7 @@ class FeatureClassifier:
         self.fps = fps
         self.low_fps = fps is not None and fps < low_fps_threshold
         self.regularity_weight = params.get("low_fps_regularity_weight", 0.0)
+        self.led = params.get("led_filter") or {"enabled": False}
         if self.mode != "rules":
             raise NotImplementedError("feature_classifier.mode='model' będzie dodany później; "
                                       "na razie ustaw mode: rules")
@@ -86,6 +87,19 @@ class FeatureClassifier:
             return frequency_hz
         limit = self.fps / 4 if self.low_fps else self.fps / 2
         return frequency_hz if frequency_hz < limit else None
+
+    def led_factor(self, cand: BeaconCandidate, vehicle_box: Box | None, lightbar_near: bool) -> float:
+        """Filtr LED/PWM: mnożnik < 1, gdy plama wygląda na LED, a w pobliżu nie ma koguta."""
+        cfg = self.led
+        if not cfg["enabled"] or lightbar_near:
+            return 1.0
+        low = vehicle_box is not None and vehicle_box.height > 0 and \
+            (cand.box.center[1] - vehicle_box.y_min) / vehicle_box.height >= cfg["low_in_vehicle_frac"]
+        frequency = self.usable_frequency(cand.features.frequency_hz)
+        fast = frequency is not None and frequency >= cfg["min_pwm_hz"]
+        regularity = cand.features.flicker_score
+        irregular = regularity is not None and regularity < cfg["max_regularity"]
+        return cfg["factor"] if (low or fast or irregular) else 1.0
 
     def score(self, cand: BeaconCandidate, frame_h: int) -> float:
         """Score części A skorygowany regułami, przycięty do 0–1."""

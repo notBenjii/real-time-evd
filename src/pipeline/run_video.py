@@ -46,6 +46,7 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
     source.reset()
     verifier = EmergencyVerifier(config, reader.info.fps, detector or create_detector(config),
                                  scale=reader.info.scale)
+    source.configure(reader.info.fps, verifier.static_mask)
     writer = OutputWriter(config, video_path, reader.info.fps, output_dir)
     beacon_timer = StageTimer()
     start = time.perf_counter()
@@ -53,6 +54,7 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
         for frame_id, timestamp_s, frame in reader:
             if max_frames is not None and frame_id >= max_frames:
                 break
+            verifier.static_mask.update(frame, frame_id)   # maska gotowa, zanim BeaconSource jej użyje
             with beacon_timer.stage("1_beacon"):
                 candidates = source.get_candidates(frame, frame_id, timestamp_s)
             result = verifier.process(frame, frame_id, timestamp_s, candidates)
