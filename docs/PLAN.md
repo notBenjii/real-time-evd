@@ -96,4 +96,6 @@ przeszkadzają sobie (docs/BENCHMARKS.md, sekcja 5).
 ## Później
 - Strojenie progów (`tune_thresholds.py`) na większej liczbie oznaczonych nagrań
 - Trening klasyfikatora cech (`mode: model`) na oznaczonych nagraniach – narzędzia gotowe
-- Opcjonalnie: audio (YAMNet), DL Streamer, VLM jako weryfikator
+- ✅ Weryfikator VLM (`src/fusion/vlm_verifier.py`, preset `demo_vlm`): InternVL2-1B INT4 przez OpenVINO
+  GenAI, asynchronicznie po nowym alarmie, może tylko wycofać; ⏳ ocena na oznaczonych nagraniach
+- Opcjonalnie: audio (YAMNet), DL Streamer

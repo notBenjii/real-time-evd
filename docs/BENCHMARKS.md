@@ -96,6 +96,24 @@ Config z PR #16: `vehicle_model` = nasz `siren_vehicle`, `lightbar_model` włąc
   (mierzy cpu / demo / demo_x264 / demo_npu, z wideo i bez).
 - Do sprawdzenia na laptopie: `demo_npu` (kogut na NPU) – iGPU wolne dla kodera.
 
+## 6. Weryfikator VLM (InternVL2-1B INT4, OpenVINO GenAI)
+
+Sam model (wycinek 448x448, odpowiedź „yes/no”): iGPU ~450 ms, CPU ~1.1 s; wczytanie na iGPU
+22 s bez cache -> 1.5 s z `vlm_verifier.cache_dir`. Na 4 kaflach z walidacji treningu
+(karetki z włączonymi światłami / karetka w dzień bez świateł / autobus) – 4/4 poprawnie
+(kafle mają dorysowane ramki `siren_vehicle` – mogły pomóc).
+
+Pipeline, `synthetic_night_1080p.mp4` (18 s), bez wideo, x2:
+
+| preset | FPS | klatki z alarmem | wycofane | TTAL | FA% | recall |
+|---|---|---|---|---|---|---|
+| `demo` | 193–205 | 109 | 0 | 700 ms | 8.7 | 0.77 |
+| `demo_vlm` | 154–158 | 37 | 72 | **700 ms** | 0.0 | 0.41 |
+
+VLM odpowiada ~570 ms po alarmie i (słusznie) nie uznaje szarych prostokątów za pojazd – pierwszy
+alarm bez opóźnienia, wycofanie po ~0.6 s. Koszt ~20% FPS (model liczy na iGPU obok sieci).
+**Czy wycofuje głównie fałszywe alarmy – do sprawdzenia na oznaczonych nagraniach** (`eval_video.py`).
+
 ## Wnioski
 
 1. **Konfiguracja na demo:** `detector.models.vehicle_model.device_full: GPU` (+ INT8 po

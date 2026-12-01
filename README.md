@@ -143,6 +143,22 @@ System, modele, brak bibliotek treningowych w runtime, smoke test na każdym urz
 (CPU/GPU/NPU, FP16/INT8), FPS całego pipeline'u w 1080p dla presetów `cpu` / `demo` / `demo_x264` /
 `demo_npu` (z zapisem wideo i bez) i KPI na oznaczonych nagraniach. `--quick` = krótsze pomiary.
 
+## Weryfikator VLM (opcjonalny)
+
+Mały model wizja-język (OpenVINO GenAI, [InternVL2-1B INT4](https://huggingface.co/OpenVINO/InternVL2-1B-int4-ov))
+ogląda wycinek pojazdu po **nowym** alarmie („czy to pojazd uprzywilejowany z włączonymi światłami?”)
+i przy odpowiedzi „nie” alarm **wycofuje**. Działa w osobnym wątku: pierwszy alarm wychodzi od razu
+(TTAL bez zmian), brak odpowiedzi = alarm zostaje, sam nigdy nie włącza alarmu.
+
+```bash
+pip install huggingface_hub && hf download OpenVINO/InternVL2-1B-int4-ov --local-dir models/vlm/InternVL2-1B-int4-ov
+python -m src.pipeline.run_video videos/film.mp4 --preset demo_vlm      # demo + weryfikator na iGPU
+```
+
+Na wideo: `EMERGENCY 0.87 VLM:tak`, wycofany alarm = szara ramka „wycofany przez VLM”;
+`stats.json -> vlm_verifier` (pytania, odpowiedzi, średni czas), lejek `7_klatki_alarm_wycofany_przez_VLM`.
+Ustawienia: `config.yaml -> vlm_verifier` (pytanie, urządzenie, margines wycinka, `recheck_s`).
+
 ## Preset na prezentację (laptop Intel)
 
 ```bash
