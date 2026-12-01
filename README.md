@@ -65,6 +65,21 @@ python -m src.pipeline.run_video latest --mode replay
 Opcje CLI: `--device GPU` (wszystkie modele) albo `--device vehicle_model=GPU --device lightbar_model=NPU`,
 `--no-video`, `--max-frames N`, `--set klucz=wartość` (np. `--set temporal.on_delay_s=0.2`).
 
+## Ewaluacja KPI
+
+```bash
+python scripts/label_intervals.py videos/film.mp4     # oznacz przedziały migania -> labels/film.json
+python -m src.pipeline.run_video videos/film.mp4      # przebieg -> outputs/film_<czas>/
+python scripts/eval_video.py latest                   # albo: outputs/* --json outputs/eval.json
+```
+
+`labels/<film>.json`: `category` (`positive` / `negative` / `hard_negative_dashcam`) i lista
+`intervals` (`start_s`, `end_s`, opcjonalnie `first_flash_s`). Tabela: P, R, F1 per klatka, odsetek
+fałszywych alarmów (FA%), fałszywe epizody alarmu, TTAL [ms] od pierwszego błysku, pominięte przedziały,
+FPS całego pipeline'u (w wierszach zbiorczych – najgorszy). `evaluation.boundary_tolerance_s` w configu
+pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
+(`scripts/make_synthetic_video.py`) od razu zapisuje swoje etykiety.
+
 ## Architektura (kaskada)
 
 ```

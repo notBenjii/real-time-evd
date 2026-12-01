@@ -14,7 +14,10 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   dolny pas, prostokąty), przekazywana części A; miganie liczone dla śledzonych plam (atrapa,
   przykład dla części A); filtr LED/PWM w kaskadzie (reguły `feature_classifier.led_filter`)
 - 🔜 Frontend Streamlit: zakładka „Analiza” (w tym ostrzeżenia z `stats.json["warnings"]`)
-- 🔜 Zakładka „Oznaczanie” + `scripts/evaluate_video.py` (KPI, także tabela wg rozdzielczości/FPS)
+- ✅ Ewaluacja KPI: `scripts/label_intervals.py` (oznaczanie w OpenCV) → `labels/<film>.json`,
+  `scripts/eval_video.py` (P/R/F1 per klatka, odsetek FA, fałszywe epizody, TTAL per przedział, FPS;
+  wiersze wg kategorii i wg rozdzielczości/FPS nagrania; `eval.json` w katalogu przebiegu)
+- 🔜 Zakładka „Oznaczanie” we frontendzie (na bazie `src/eval/labels.py`)
   Kategorie nagrań w `labels/<film>.json` → `"category"`: `positive`, `negative`,
   `hard_negative_dashcam` (LED-y, migające sygnalizatory, OSD, wycieraczki) – osobny wiersz KPI.
   Podgląd maski statycznej we frontendzie (`static_mask.png` w katalogu przebiegu).

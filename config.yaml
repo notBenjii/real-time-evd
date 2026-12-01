@@ -219,6 +219,12 @@ output:
       candidate: [255, 150, 0]
       mask: [255, 0, 255]
 
+# --- Ewaluacja KPI (scripts/eval_video.py, scripts/label_intervals.py) ------------
+evaluation:
+  boundary_tolerance_s: 0.0 # klatki tak blisko granic przedziału nie liczą się do P/R/F1
+                            # (niepewność ręcznego oznaczania); 0 = ściśle jak w regulaminie
+  label_seek_s: 1.0         # label_intervals: skok klawiszami j / l
+
 # --- Ścieżki --------------------------------------------------------------------
 paths:
   videos: "videos"

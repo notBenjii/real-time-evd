@@ -3,16 +3,24 @@
 Do testów i smoke testu, gdy nie ma prawdziwych nagrań.
 Kogut miga w przedziale [beacon_start_s, beacon_end_s] – można to porównać z wynikiem.
 
+Zapisuje też etykiety labels/<film>.json, więc od razu działa ewaluacja:
+  python -m src.pipeline.run_video videos/synthetic.mp4 && python scripts/eval_video.py latest
+
 Uruchom: python scripts/make_synthetic_video.py videos/synthetic.mp4
 """
 from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.eval.labels import Interval, VideoLabels, save_labels  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -57,5 +65,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, nargs="?", default=Path("videos/synthetic.mp4"))
     parser.add_argument("--seconds", type=float, default=6.0)
     parser.add_argument("--fps", type=float, default=30.0)
+    parser.add_argument("--labels", type=Path, default=Path("labels"), help="katalog etykiet")
     args = parser.parse_args()
     make_synthetic_video(args.output, args.seconds, args.fps)
+    labels = VideoLabels(args.output.name, "positive", [Interval(2.0, 5.0)])   # jak domyślne beacon_*_s
+    log.info("Etykiety: %s", save_labels(labels, args.labels / f"{args.output.stem}.json"))
