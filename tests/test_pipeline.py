@@ -22,3 +22,18 @@ def test_synthetic_video_end_to_end(tmp_path):
     assert 2.0 <= active[0] <= 2.5, "alarm najpóźniej 0.5 s po pierwszym błysku"
     assert all(t < 5.0 + CFG["temporal"]["off_delay_s"] + 0.1 for t in active)
     assert all(r["vehicles"] == [] for r in rows if not r["emergency_active"])
+
+
+def test_night_synthetic_alarms_with_default_config(tmp_path):
+    """DOMYŚLNY config (część A = Pre-AI, fallback tylko w nocy): nocny film musi dać alarm.
+
+    Pilnuje regresji typu „część A przestała zgłaszać koguty” albo „kaskada wszystko odrzuca”.
+    """
+    video = make_synthetic_video(tmp_path / "n.mp4", seconds=6, fps=30, beacon_start_s=2, beacon_end_s=5,
+                                 night=True)
+    summary = process_video(video, load_config(), output_dir=tmp_path / "out",
+                            overrides={"output.write_video": False})
+    rows = [json.loads(line) for line in summary.jsonl_path.read_text().splitlines()]
+    active = [r["timestamp_s"] for r in rows if r["emergency_active"]]
+    assert active, "brak alarmu na nocnym filmie przy domyślnym configu"
+    assert 2.0 <= active[0] <= 3.2 and active[-1] < 5.0 + load_config()["temporal"]["off_delay_s"] + 0.2

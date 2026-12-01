@@ -41,6 +41,9 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   `device_full: GPU`. Wąskie gardło: synchroniczne kodowanie wideo w głównej pętli.
 - ✅ Kodowanie wideo w osobnym wątku z kolejką (pkt 11): +54–59% FPS z wideo (docs/BENCHMARKS.md, sekcja 3)
 
+- ✅ CI (GitHub Actions): pytest + smoke test na każdym PR; nocny film syntetyczny
+  (`make_synthetic_video.py --night`) daje alarm przy DOMYŚLNYM configu – test regresji detekcji
+
 ## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - `vehicle_model` → `siren_vehicle` (pełna klatka + wycinki), `lightbar_model` → `lightbar`
   (TYLKO ciasne wycinki ROI). Osobne ścieżki, urządzenia, progi (config: `detector.models`).
