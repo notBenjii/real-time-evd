@@ -79,6 +79,7 @@ Wszystkie parametry: sekcja `beacon_a` w `config.yaml` (`pre_ai` – kaskada, `p
 | `blobs.py`, `tracker.py`, `track_state.py` | Etap 2: plamy Core+Halo, tory z kompensacją ego-motion, ocena |
 | `white_flash.py` | białe (prześwietlone) błyski: wolne tło + powtórzone zapalenia w tym samym miejscu (`CHANGES_motion_verify.md`) |
 | `track_state.py` → `_motion_verify` | weryfikacja ruchu błysków: liczba błysków + spójność trajektorii (`CHANGES_motion_verify.md`) |
+| `../interface/pre_ai_source.py` | adapter: które tory idą do kaskady – dach pojazdu, min. 3 błyski, reguły kolorów, poczekalnia w nocy; historia, pomiary i czego nie ruszać: `CHANGES_pre_ai_filters.md` |
 | `track_state.py` → `_flash_hold` | pamięć wyniku toru: rośnie z każdym błyskiem, zanika między nimi (zasłonięta / nieregularna lampa) |
 | `flicker_analysis.py`, `relations.py` | półokresy + FFT, wielobłyski; belka, wig-wag, odbicia |
 | `roi.py`, `contracts.py` | Etap 3: zdarzenia, kwadratowy ROI; `CandidatePacket`, `RealtimePeakBuffer` |
