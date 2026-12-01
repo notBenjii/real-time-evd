@@ -93,6 +93,12 @@ class PreAIBeaconSource(BeaconSource):
     def reset(self) -> None:
         self.pipeline: PreAIPipeline | None = None
         self.stats = PipelineStats()
+        self.vehicle_first_active = False             # czy pętla podaje dachy pojazdów (set_focus_rois)
+
+    def set_focus_rois(self, rois: list) -> None:
+        """Pętla z ścieżką „pojazd najpierw” woła to co klatkę – dopiero wtedy działa roof_only."""
+        super().set_focus_rois(rois)
+        self.vehicle_first_active = True
 
     def _start(self, frame: np.ndarray) -> None:
         """Pre-AI potrzebuje rozmiaru klatki i FPS – tworzymy go przy pierwszej klatce."""
@@ -115,8 +121,19 @@ class PreAIBeaconSource(BeaconSource):
             return self._focus_candidates(frame_id, w, h) if ran and self.focus_rois else []
         extra = {"frame_probability": packet.frame_probability, "light_mode": packet.light_mode,
                  "active_event_id": packet.active_event_id}
-        return [track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra) for t in packet.tracks
-                if self._keep(t, self.params["min_track_prob"])]
+        return self._roof_only([track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra)
+                                for t in packet.tracks if self._keep(t, self.params["min_track_prob"])])
+
+    def _roof_only(self, cands: list[BeaconCandidate]) -> list[BeaconCandidate]:
+        """beacon_a.roof_only: tylko kandydaci na dachu pojazdu z detekcji pełnoklatkowej (focus_rois).
+
+        Kogut zawsze jest na pojeździe – światła na niebie, drzewach, oknach i w dolnej części aut
+        (tylne lampy) odpadają. Brak wykrytych pojazdów = brak kandydatów. Bez ścieżki „pojazd najpierw”
+        (np. sam Pre-AI w testach, eval_part_a) filtr jest nieaktywny.
+        """
+        if not (self.params["roof_only"] and self.vehicle_first_active):
+            return cands
+        return [c for c in cands if any(roi.contains_point(*c.box.center) for roi in self.focus_rois)]
 
     def _keep(self, track: LightTrack, min_prob: float) -> bool:
         return track.track_prob >= min_prob and not (self.params["skip_reflections"] and track.is_reflection)

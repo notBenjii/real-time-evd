@@ -362,3 +362,24 @@ def test_white_washed_out_strobe_detected():
 
 def test_white_passing_car_ignored():
     assert max(_white_run("white_car")) < 0.3, "białe auto przejeżdżające raz to nie kogut"
+
+
+# --------------------------------------------------------------------------- roof_only (kogut tylko na pojeździe)
+@pytest.mark.parametrize("roof_only,rois,expect_any", [
+    (True, [(250, 120, 390, 200)], True),     # dach pojazdu z syntetyku → kogut przechodzi
+    (True, [(0, 300, 100, 360)], False),      # pojazd gdzie indziej → nic
+    (True, [], False),                        # brak wykrytych pojazdów → nic
+    (False, [], True),                        # filtr wyłączony → jak dawniej
+])
+def test_roof_only_keeps_candidates_on_vehicle_roof(roof_only, rois, expect_any):
+    from src.types import Box
+    cfg = {**CFG, "beacon_a": {**CFG["beacon_a"], "roof_only": roof_only}}
+    src = PreAIBeaconSource(cfg)
+    src.configure(FPS, None)
+    src.set_focus_rois([Box(*r) for r in rois])
+    cands = []
+    for i in range(int(5 * FPS)):
+        cands += src.get_candidates(draw_frame(i / FPS, 2.0, 5.0), i, i / FPS)
+    assert bool(cands) is expect_any
+    if roof_only and cands:
+        assert all(any(Box(*r).contains_point(*c.box.center) for r in rois) for c in cands)

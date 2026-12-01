@@ -69,6 +69,8 @@ beacon_a:
   skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
   focus_track_prob: 0.05    # w focus_rois (dach pewnego pojazdu) tory od tej pewności, nawet gdy
                             # pewność klatki < min_frame_prob
+  roof_only: true           # kandydaci TYLKO na dachu pojazdu z detekcji pełnoklatkowej (full_frame.focus_rois);
+                            # kogut zawsze jest na pojeździe. Wymaga full_frame.interval_s > 0 i focus_rois: true
   pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
   profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
   debug:                    # tylko run_standalone.py --save-debug
