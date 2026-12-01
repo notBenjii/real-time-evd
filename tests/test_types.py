@@ -68,3 +68,17 @@ def test_openvino_telemetry_disabled_on_import():
 
     import src  # noqa: F401
     assert os.environ["OPENVINO_TELEMETRY_OPTOUT"] == "1"
+
+
+def test_frame_result_boxes_in_original_pixels():
+    vehicle = EmergencyVehicle(0.9, Box(10, 20, 30, 40), Box(12, 20, 28, 24))
+    row = FrameResult(0, 0.0, [vehicle], scale=(2.0, 2.0)).to_dict()
+    assert row["vehicles"][0]["box_2d"] == [20.0, 40.0, 60.0, 80.0]
+    assert row["vehicles"][0]["lightbar_box_2d"] == [24.0, 40.0, 56.0, 48.0]
+
+
+@pytest.mark.parametrize("height,expected", [(1080, 15), (360, 5), (2160, 30)])
+def test_px_scales_with_frame_height(height, expected):
+    from src.config import px, px_area
+    assert px(15, height) == pytest.approx(expected)
+    assert px_area(270, height) == pytest.approx(270 * (height / 1080) ** 2)

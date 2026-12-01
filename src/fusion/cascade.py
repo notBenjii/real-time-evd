@@ -73,7 +73,11 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
         return Decision(cand, zone, score, alarm=False, reason="suppress")
 
     vehicle = find_vehicle(cand.box, detections or [], ctx.roles, cfg["match"])
-    lightbar = find_lightbar(cand.box, detections or [], ctx.roles)
+    lightbar = find_lightbar(cand.box, detections or [], ctx.roles, cfg["match"])
+
+    # --- Wymagany kogut (wariant zapasowy): plama musi leżeć na wykrytym kogucie. ---
+    if cfg["cascade"]["require_lightbar"] and lightbar is None:
+        return Decision(cand, zone, score, alarm=False, reason="brak koguta (require_lightbar)")
 
     # --- Strefa UNSURE: alarm TYLKO, gdy detektor znalazł pojazd pod kogutem. ---
     if zone == Zone.UNSURE and vehicle is None:
@@ -100,7 +104,8 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
 
 def needs_verification(zone: Zone, cfg: dict[str, Any]) -> bool:
     """Czy dla tej strefy uruchamiamy detektor pojazdów?"""
-    return zone == Zone.UNSURE or (zone == Zone.YES and cfg["cascade"]["verify_yes"])
+    verify_yes = cfg["cascade"]["verify_yes"] or cfg["cascade"]["require_lightbar"]
+    return zone == Zone.UNSURE or (zone == Zone.YES and verify_yes)
 
 
 def run_cascade(candidates: list[BeaconCandidate], thresholds: Thresholds, verify: Verifier,

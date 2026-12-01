@@ -52,6 +52,19 @@ def seconds_to_frames(seconds: float, fps: float) -> int:
     return max(1, math.ceil(seconds * fps - 1e-9))
 
 
+def px(value: float, frame_height: int, reference_height: int = 1080) -> float:
+    """Wartość w pikselach z configu (podana dla 1080p) -> piksele klatki o danej wysokości.
+
+    Dzięki temu te same progi działają dla 360p i 1080p.
+    """
+    return value * frame_height / reference_height
+
+
+def px_area(value: float, frame_height: int, reference_height: int = 1080) -> float:
+    """Jak px(), ale dla pól powierzchni (skala w kwadracie)."""
+    return value * (frame_height / reference_height) ** 2
+
+
 def validate_classes(classes: dict[str, Any]) -> None:
     """Sprawdza, czy każda klasa użyta w rolach istnieje w `names`."""
     names = set(classes["names"].values())

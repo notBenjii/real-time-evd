@@ -5,6 +5,18 @@
 # Kod nigdy nie zakłada numerów klas – tylko nazwy i role z sekcji `classes`.
 # =============================================================================
 
+# --- Wideo: rozdzielczość robocza i dekodowanie --------------------------------
+video:
+  work_width: 1920          # klatka robocza = min(oryginał, to), proporcje zachowane,
+  work_height: 1080         # NIGDY nie powiększamy całej klatki (4K -> 1080p, 360p zostaje 360p)
+  reference_height: 1080    # progi przestrzenne w [px] w configu są podane dla 1080p
+                            # i skalowane do wysokości klatki roboczej funkcją px()
+  decode: "auto"            # auto (sprzętowe, jeśli się da) / hw (wymuś, z ostrzeżeniem) / sw
+  hw_device: "auto"         # auto / vaapi (Intel, Linux) / videotoolbox (Mac) / qsv
+  ffmpeg_fallback: true     # gdy PyAV nie ma sprzętowego dekodera: systemowy ffmpeg -hwaccel przez pipe
+  queue_size: 3             # dekodowanie w osobnym wątku, max tyle klatek w kolejce
+  low_fps_threshold: 20     # poniżej: częstotliwość migania mało wiarygodna (ostrzeżenie)
+
 # --- Skąd biorą się kandydaci (część A) --------------------------------------
 beacon:
   # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
@@ -16,17 +28,29 @@ beacon_mock:
   min_value: 200            # minimalna jasność V (HSV, 0–255) piksela światła
   min_saturation: 120       # minimalne nasycenie S – odcina białe latarnie/niebo
   min_frame_diff: 40        # minimalna zmiana jasności między klatkami (miganie)
-  min_blob_area_px: 30      # mniejsze plamy to szum
+  min_blob_area_px: 270     # [px² przy 1080p] mniejsze plamy to szum
   max_blob_area_frac: 0.05  # większe plamy (ułamek klatki) to np. odbicia słońca
   max_candidates: 10        # ile najjaśniejszych plam zwracamy na klatkę
-  morph_kernel_px: 5        # domknięcie morfologiczne, łączy fragmenty koguta
+  morph_kernel_px: 15       # [px przy 1080p] domknięcie morfologiczne, łączy fragmenty koguta
   score_diff_scale: 120.0   # różnica jasności dająca score = 1
   history_s: 2.0            # jak długo pamiętamy zapalenia (do liczenia częstotliwości)
   min_onset_gap_s: 0.08     # zapalenia bliżej niż to w czasie = to samo zapalenie
 
 # --- Klasy modelu i ich role -------------------------------------------------
-# Tymczasowo: yolo11n z COCO (car/bus/truck jako pojazd, traffic light do wygaszania).
-# Po treningu własnego modelu: names: {0: siren_vehicle}, vehicle: [siren_vehicle].
+# TERAZ (tymczasowo): yolo11n z COCO – car/bus/truck jako pojazd, traffic light do wygaszania.
+#
+# DOCELOWO (nasz model, 2 klasy):
+#   classes:
+#     num_model_classes: 2
+#     names: {0: siren_vehicle, 1: lightbar}
+#     roles: {vehicle: [siren_vehicle], lightbar: [lightbar], suppress: []}
+#   detector.model_xml: "models/siren_lightbar_fp16/best.xml"
+#
+# WARIANT ZAPASOWY (tylko config): pojazdy z COCO + kogut z naszego modelu:
+#   classes: jak TERAZ (COCO), roles.lightbar: [lightbar]
+#   detector.extra_models: [{model_xml: "models/siren_lightbar_fp16/best.xml",
+#                            num_model_classes: 2, names: {1: lightbar}}]
+#   cascade.require_lightbar: true   # pojazd uprzywilejowany = pojazd z kogutem na dachu
 classes:
   num_model_classes: 80     # ile klas ma model (sprawdza scripts/check_env.py)
   names:                    # id w modelu -> nasza nazwa; id spoza listy są ignorowane
@@ -41,7 +65,8 @@ classes:
 
 # --- Detektor YOLO (OpenVINO) -------------------------------------------------
 detector:
-  model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+  model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"   # model główny, klasy z `classes`
+  extra_models: []          # dodatkowe modele uruchamiane razem z głównym (patrz wyżej)
   device: "CPU"             # CPU / GPU / NPU / AUTO
   imgsz_full: 640           # rozmiar wejścia dla detect() na pełnej klatce
   imgsz_roi: 320            # rozmiar wejścia dla detect_roi() (model musi mieć wejście dynamiczne
@@ -51,7 +76,8 @@ detector:
   num_requests: 4           # liczba równoległych żądań w AsyncInferQueue
   performance_hint: "LATENCY"   # LATENCY / THROUGHPUT
   roi:                      # wycinek wokół koguta, w wielokrotnościach jego rozmiaru
-    min_size_px: 96         # kogut bywa malutki – wycinek nie mniejszy niż tyle
+    min_roi_fraction: 0.15  # wycinek nie mniejszy niż 15% wysokości klatki (kogut bywa malutki);
+                            # mały wycinek jest POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka)
     expand_left: 3.0        # w lewo o 3x szerokość koguta
     expand_right: 3.0
     expand_up: 1.0
@@ -70,6 +96,8 @@ feature_classifier:
   model_xml: "models/feature_classifier/feature_classifier.xml"
   low: 0.3                  # score < low  -> NO
   high: 0.8                 # score >= high -> YES, pomiędzy -> UNSURE
+  low_fps_regularity_weight: 0.5   # przy FPS < video.low_fps_threshold: waga regularności migania
+                                   # (flicker_score) zamiast niewiarygodnej częstotliwości
   # Reguły: każda mnoży score przez `factor`, jeśli WSZYSTKIE warunki są spełnione.
   # Brak cechy (None) = reguła pomijana. Pozycja y_frac: 0 = góra klatki, 1 = dół.
   rules:
@@ -92,10 +120,12 @@ match:
   top_fraction: 0.4         # kandydat musi leżeć w górnych 40% ramki pojazdu
   margin_above_frac: 0.25   # ...albo nad nią, maks. 25% wysokości pojazdu
   margin_side_frac: 0.05    # tolerancja w poziomie (ułamek szerokości)
+  lightbar_margin_frac: 0.5 # plama pasuje do wykrytego koguta także z poświatą (ułamek rozmiaru plamy)
 
 # --- Kaskada decyzyjna ---------------------------------------------------------
 cascade:
   verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
+  require_lightbar: false   # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
   veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
   fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
     enabled: true
@@ -129,9 +159,13 @@ audio:
 output:
   dir: "outputs"
   write_video: true
-  video_codec: "libx264"    # koder PyAV (wbudowany w paczkę av, bez systemowego ffmpeg)
-  video_preset: "ultrafast"
-  crf: 23
+  video_codecs:             # próbowane po kolei; pierwszy działający wygrywa
+    - h264_videotoolbox     # Mac (sprzętowy)
+    - h264_qsv              # Intel Quick Sync (jeśli PyAV go ma)
+    - libx264               # programowy – zawsze dostępny
+  video_preset: "veryfast"  # dla libx264
+  crf: 23                   # dla libx264
+  hw_bitrate: 8000000       # dla koderów sprzętowych [bit/s]
   fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
   jsonl_buffer_lines: 200
   draw:

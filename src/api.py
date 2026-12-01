@@ -1,14 +1,16 @@
 """GŁÓWNE wejście dla części A: wywołanie naszej kaskady z ich pętli po klatkach.
 
-    verifier = EmergencyVerifier(config, fps=stream_fps)
-    writer = OutputWriter(config, "videos/film.mp4", fps=stream_fps)   # opcjonalnie
-    for frame_id, timestamp_s, frame in ...:                            # pętla części A
+    reader = VideoReader("videos/film.mp4", config["video"])           # klatki ROBOCZE (np. 4K -> 1080p)
+    verifier = EmergencyVerifier(config, fps=reader.info.fps, scale=reader.info.scale)
+    writer = OutputWriter(config, "videos/film.mp4", fps=reader.info.fps)   # opcjonalnie
+    for frame_id, timestamp_s, frame in reader:                         # pętla części A
         candidates = ...                                                # list[BeaconCandidate]
         result = verifier.process(frame, frame_id, timestamp_s, candidates)
         writer.write(frame, result)
     writer.close(verifier.stats())
 
-Klatka idzie przez referencję i NIE jest modyfikowana. Wołać na KAŻDEJ klatce,
+Klatka idzie przez referencję i NIE jest modyfikowana. Ramki kandydatów są w pikselach
+klatki, którą dostajemy (roboczej); JSONL przelicza je na piksele oryginału (`scale`). Wołać na KAŻDEJ klatce,
 także z pustą listą kandydatów – wtedy alarm może się wyłączyć.
 """
 from __future__ import annotations
@@ -46,20 +48,33 @@ def create_detector(config: dict[str, Any]) -> VehicleDetector:
     return detector
 
 
+def low_fps_warnings(fps: float, threshold: float) -> list[str]:
+    """Ostrzeżenie dla filmów o niskim FPS (pokazywane w logu i we frontendzie)."""
+    if fps >= threshold:
+        return []
+    return [f"Niski FPS filmu ({fps:.1f} < {threshold}): migania > {fps / 4:.1f} Hz nie da się wiarygodnie "
+            f"zmierzyć (pomijane), większa waga regularności migania – możliwe opóźnienia i pomyłki."]
+
+
 class EmergencyVerifier:
     """Kaskada części B dla jednego filmu: tracking -> cechy -> YOLO na ROI -> histereza."""
 
-    def __init__(self, config: dict[str, Any], fps: float, detector: VehicleDetector | None = None) -> None:
-        self.config = config
+    def __init__(self, config: dict[str, Any], fps: float, detector: VehicleDetector | None = None,
+                 scale: tuple[float, float] = (1.0, 1.0)) -> None:
+        self.config, self.scale = config, scale
         self.roles = ClassRoles(config["classes"])
         self.tracker = IoUTracker(config["tracker"], fps)
         self.verifier = RoiVerifier(detector or create_detector(config), config["detector"], fps)
         self.temporal = TemporalFilter(config["temporal"], fps)
         self.thresholds = thresholds_from_config(config["feature_classifier"])
-        self.classifier = FeatureClassifier(config["feature_classifier"])
+        self.classifier = FeatureClassifier(config["feature_classifier"], fps,
+                                            config["video"]["low_fps_threshold"])
         self.funnel = Funnel()
         self.timer = StageTimer()
         self.frames = 0
+        self.warnings = low_fps_warnings(fps, config["video"]["low_fps_threshold"])
+        for warning in self.warnings:
+            log.warning(warning)
 
     def process(self, frame: np.ndarray, frame_id: int, timestamp_s: float,
                 candidates: list[BeaconCandidate]) -> FrameResult:
@@ -88,7 +103,7 @@ class EmergencyVerifier:
             active = self.temporal.update(decisions, frame_id)
             vehicles = group_into_vehicles(active, self.config["temporal"]["group_iou"])
         detections = self.verifier.last_detections if decisions else []
-        result = FrameResult(frame_id, timestamp_s, vehicles,
+        result = FrameResult(frame_id, timestamp_s, vehicles, scale=self.scale,
                              debug={"decisions": decisions, "detections": detections})
         self.funnel.add("6_klatki_z_alarmem", int(result.emergency_active))
         return result
@@ -100,6 +115,7 @@ class EmergencyVerifier:
         return {"device": self.config["detector"]["device"],
                 "stage_ms_per_frame": dict(sorted(times.items())),
                 "yolo_roi_runs": self.verifier.inference_runs,
+                "warnings": self.warnings,
                 "funnel": dict(sorted(self.funnel.counts.items()))}
 
 
@@ -124,7 +140,7 @@ class OutputWriter:
         self.config, self.video_path = config, Path(video_path)
         self.out_dir = Path(output_dir) if output_dir else self._default_dir()
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        self.fps = fps or probe_video(video_path).fps
+        self.fps = fps or probe_video(video_path, config["video"]).fps
         self.jsonl = JsonlWriter(self.out_dir / "frames.jsonl", config["output"]["jsonl_buffer_lines"])
         self.video: VideoWriter | None = None
         self.fps_meter = FpsMeter(config["output"]["fps_window_s"])
@@ -139,12 +155,14 @@ class OutputWriter:
 
     def write(self, frame: np.ndarray, result: FrameResult, annotate_frame: bool = False) -> np.ndarray | None:
         """Zapisuje wynik klatki. Zwraca klatkę z adnotacjami (gdy powstała) – np. do podglądu."""
-        with self.timer.stage("5_zapis"):
+        with self.timer.stage("5a_jsonl"):
             self.jsonl.write(json.dumps(result.to_dict()))
-            annotated = None
-            if self.config["output"]["write_video"] or annotate_frame:
+        annotated = None
+        if self.config["output"]["write_video"] or annotate_frame:
+            with self.timer.stage("5b_rysowanie"):
                 annotated = self._annotate(frame, result)
-            if self.config["output"]["write_video"]:
+        if self.config["output"]["write_video"]:
+            with self.timer.stage("5c_kodowanie_wideo"):
                 self._video(frame).write(annotated)
         self.current_fps = self.fps_meter.tick()
         self.frames += 1
@@ -181,5 +199,6 @@ class OutputWriter:
         stage_ms = {**extra.get("stage_ms_per_frame", {}), **self.timer.summary_ms(self.frames)}
         fps = self.frames / wall_time_s if wall_time_s else self.fps_meter.average()
         return {"video": str(self.video_path), "video_fps": self.fps, "frames": self.frames,
+                "video_codec": self.video.codec if self.video else None,
                 "wall_time_s": round(wall_time_s, 3) if wall_time_s else None,
                 "fps_pipeline": round(fps, 2), **extra, "stage_ms_per_frame": dict(sorted(stage_ms.items()))}

@@ -17,6 +17,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from src.config import px, px_area
 from src.interface.beacon_source import BeaconSource
 from src.types import BeaconCandidate, BeaconFeatures, Box
 
@@ -40,17 +41,27 @@ class MockBeaconSource(BeaconSource):
     def __init__(self, config: dict[str, Any]) -> None:
         super().__init__(config)
         self.params = config["beacon_mock"]
-        size = self.params["morph_kernel_px"]
-        self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        self.reference_height = config["video"]["reference_height"]
+        self.kernel: np.ndarray | None = None
+        self.min_area = 0.0
         self.prev_value: np.ndarray | None = None
         self.onsets: deque[tuple[Box, float]] = deque()   # (gdzie, kiedy) – historia zapaleń
 
     def reset(self) -> None:
         self.prev_value = None
+        self.kernel = None
         self.onsets.clear()
+
+    def _scale_to(self, frame_h: int) -> None:
+        """Progi z configu są dla 1080p – przeliczamy je raz na wysokość klatki."""
+        size = max(1, round(px(self.params["morph_kernel_px"], frame_h, self.reference_height)))
+        self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        self.min_area = px_area(self.params["min_blob_area_px"], frame_h, self.reference_height)
 
     def get_candidates(self, frame: np.ndarray, frame_id: int,
                        timestamp_s: float) -> list[BeaconCandidate]:
+        if self.kernel is None:
+            self._scale_to(frame.shape[0])
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         value = hsv[:, :, 2]
         diff = self._frame_diff(value)
@@ -103,7 +114,7 @@ class MockBeaconSource(BeaconSource):
         result = []
         for i in range(1, count):
             x, y, w, h, area = stats[i]
-            if p["min_blob_area_px"] <= area <= max_area:
+            if self.min_area <= area <= max_area:
                 result.append(self._make_candidate(labels[y:y + h, x:x + w] == i, hsv[y:y + h, x:x + w],
                                                    diff[y:y + h, x:x + w], Box.from_xywh(x, y, w, h),
                                                    frame_id, float(area)))

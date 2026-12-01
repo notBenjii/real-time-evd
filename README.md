@@ -44,6 +44,11 @@ Wynik: `annotated.mp4` (H.264, FPS na obrazie), `frames.jsonl` (jedna linia na k
 `stats.json` (FPS, czasy etapów, lejek kaskady), `config_used.yaml`.
 Wideo jest dekodowane i kodowane przez PyAV (H.264, bez systemowego ffmpeg).
 
+**Rozdzielczość robocza:** pipeline pracuje na klatce zmniejszonej do maks. `video.work_width x
+work_height` (domyślnie 1920x1080; mniejszych nie powiększamy). JSONL ma ramki w pikselach oryginału,
+wideo wyjściowe jest w rozdzielczości roboczej. Progi przestrzenne w configu są podane dla 1080p
+i skalowane funkcją `px()`. Dekodowanie: `video.decode` = auto / hw / sw (backend w logu i stats.json).
+
 Opcje CLI: `--device CPU|GPU|NPU|AUTO`, `--no-video` (czysty pomiar FPS), `--max-frames N`,
 `--set klucz=wartość` (np. `--set temporal.on_delay_s=0.2`).
 
@@ -59,27 +64,29 @@ klatka -> BeaconSource (część A) -> tracker IoU -> klasyfikator cech: NO / UN
 
 ## Jak wywołać nas z pętli części A
 
-Część A prowadzi pętlę (jedno dekodowanie PyAV) i woła nas na **każdej** klatce,
-także z pustą listą kandydatów. Klatka idzie przez referencję i nie jest modyfikowana.
+Część A prowadzi pętlę i woła nas na **każdej** klatce, także z pustą listą kandydatów.
+Klatka idzie przez referencję i nie jest modyfikowana. Najprościej dekodować naszym
+`VideoReader` (wątek w tle, dekodowanie sprzętowe, 4K -> 1080p, obrót, 10-bit):
 
 ```python
-import av
 from src.api import EmergencyVerifier, OutputWriter
 from src.config import load_config
+from src.pipeline.video_io import VideoReader
 
 config = load_config()
-with av.open("videos/film.mp4") as container:
-    stream = container.streams.video[0]
-    fps = float(stream.average_rate)
-    verifier = EmergencyVerifier(config, fps=fps)
-    writer = OutputWriter(config, "videos/film.mp4", fps=fps)        # wideo + JSONL + stats.json
-    for frame_id, av_frame in enumerate(container.decode(stream)):
-        frame = av_frame.to_ndarray(format="bgr24")                   # BGR uint8, pełna rozdzielczość
-        candidates = moj_filtr(frame, frame_id, av_frame.time)        # list[BeaconCandidate], ramki w pikselach
-        result = verifier.process(frame, frame_id, av_frame.time, candidates)
-        writer.write(frame, result)
-    writer.close(verifier.stats())
+reader = VideoReader("videos/film.mp4", config["video"])        # klatki ROBOCZE BGR uint8
+verifier = EmergencyVerifier(config, fps=reader.info.fps, scale=reader.info.scale)
+writer = OutputWriter(config, "videos/film.mp4", fps=reader.info.fps)   # wideo + JSONL + stats.json
+for frame_id, timestamp_s, frame in reader:
+    candidates = moj_filtr(frame, frame_id, timestamp_s)        # list[BeaconCandidate], piksele TEJ klatki
+    result = verifier.process(frame, frame_id, timestamp_s, candidates)
+    writer.write(frame, result)                                 # JSONL w pikselach ORYGINAŁU
+reader.close()
+writer.close(verifier.stats())
 ```
+
+Własne dekodowanie (np. PyAV) też działa: wtedy `scale` = (szerokość oryginału / szerokość
+podanej klatki, to samo dla wysokości), a `fps` ze strumienia.
 
 `BeaconCandidate.features` przyjmuje zwykły dict: klucze standardowe (`flicker_score`,
 `frequency_hz`, `color`, `brightness`, `blob_area`, `duration_s`) – brakujące = `None`;

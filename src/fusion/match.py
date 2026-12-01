@@ -44,11 +44,12 @@ def find_vehicle(beacon: Box, detections: list[VehicleDetection], roles: ClassRo
     return max(matching, key=lambda d: d.confidence, default=None)
 
 
-def find_lightbar(beacon: Box, detections: list[VehicleDetection],
-                  roles: ClassRoles) -> VehicleDetection | None:
-    """Wykryty kogut (rola lightbar), który pokrywa się z migającą plamą."""
-    overlapping = [d for d in roles.filter(detections, "lightbar")
-                   if d.box.intersection(beacon) > 0 or d.box.contains_point(*beacon.center)]
+def find_lightbar(beacon: Box, detections: list[VehicleDetection], roles: ClassRoles,
+                  params: dict[str, Any]) -> VehicleDetection | None:
+    """Wykryty kogut (rola lightbar), który pokrywa się z migającą plamą (z marginesem na poświatę)."""
+    m = params["lightbar_margin_frac"]
+    halo = beacon.expand(m, m, m, m)
+    overlapping = [d for d in roles.filter(detections, "lightbar") if d.box.intersection(halo) > 0]
     return max(overlapping, key=lambda d: d.confidence, default=None)
 
 

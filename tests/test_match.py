@@ -3,7 +3,7 @@ from src.fusion.match import (ClassRoles, estimate_vehicle_box, find_lightbar, f
                               in_vehicle_top, is_suppressed)
 from src.types import Box, VehicleDetection
 
-MATCH = {"top_fraction": 0.4, "margin_above_frac": 0.25, "margin_side_frac": 0.05}
+MATCH = {"top_fraction": 0.4, "margin_above_frac": 0.25, "margin_side_frac": 0.05, "lightbar_margin_frac": 0.5}
 ROLES = ClassRoles({"roles": {"vehicle": ["siren_vehicle", "car"], "lightbar": ["lightbar"],
                               "suppress": ["traffic_light"]}})
 VEHICLE = Box(100, 100, 300, 200)
@@ -34,15 +34,15 @@ def test_find_vehicle_uses_only_vehicle_role():
 
 def test_lightbar_and_suppress_roles():
     beacon = Box(190, 105, 210, 112)
-    assert find_lightbar(beacon, [det(Box(180, 100, 220, 115), "lightbar")], ROLES) is not None
-    assert find_lightbar(beacon, [det(Box(180, 100, 220, 115), "car")], ROLES) is None
+    assert find_lightbar(beacon, [det(Box(180, 100, 220, 115), "lightbar")], ROLES, MATCH) is not None
+    assert find_lightbar(beacon, [det(Box(180, 100, 220, 115), "car")], ROLES, MATCH) is None
     assert is_suppressed(beacon, [det(Box(185, 90, 215, 130), "traffic_light")], ROLES)
     assert not is_suppressed(beacon, [det(Box(185, 90, 215, 130), "car")], ROLES)
 
 
 def test_empty_roles_are_fine():
     roles = ClassRoles({"roles": {"vehicle": ["siren_vehicle"]}})   # brak lightbar/suppress
-    assert find_lightbar(Box(0, 0, 1, 1), [det(Box(0, 0, 1, 1), "x")], roles) is None
+    assert find_lightbar(Box(0, 0, 1, 1), [det(Box(0, 0, 1, 1), "x")], roles, MATCH) is None
 
 
 def test_fallback_box_below_beacon():

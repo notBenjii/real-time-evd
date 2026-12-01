@@ -41,10 +41,11 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
                   annotate_preview: bool = False) -> RunSummary:
     """Przetwarza cały film i zapisuje wyniki. Zwraca ścieżki i statystyki."""
     config = merge_overrides(config, overrides)
-    reader = VideoReader(video_path)
+    reader = VideoReader(video_path, config["video"])
     source = create_beacon_source(config)
     source.reset()
-    verifier = EmergencyVerifier(config, reader.info.fps, detector or create_detector(config))
+    verifier = EmergencyVerifier(config, reader.info.fps, detector or create_detector(config),
+                                 scale=reader.info.scale)
     writer = OutputWriter(config, video_path, reader.info.fps, output_dir)
     beacon_timer = StageTimer()
     start = time.perf_counter()
@@ -60,14 +61,20 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
                 on_frame(frame_id, reader.info.frame_count, annotated, result)
     finally:
         reader.close()
-    return writer.close(_merge_stats(verifier, beacon_timer, config), time.perf_counter() - start)
+    return writer.close(_merge_stats(verifier, beacon_timer, reader, config), time.perf_counter() - start)
 
 
-def _merge_stats(verifier: EmergencyVerifier, beacon_timer: StageTimer, config: dict[str, Any]) -> dict:
-    """Statystyki kaskady + czas BeaconSource (w trybie z częścią A mierzy go część A)."""
+def _merge_stats(verifier: EmergencyVerifier, beacon_timer: StageTimer, reader: VideoReader,
+                 config: dict[str, Any]) -> dict:
+    """Statystyki kaskady + dekodowanie + czas BeaconSource (z częścią A mierzy go część A)."""
     stats = verifier.stats()
+    for name, seconds in reader.timing_s().items():
+        beacon_timer.add(name, seconds)
     stats["stage_ms_per_frame"].update(beacon_timer.summary_ms(verifier.frames))
-    stats["beacon_source"] = config["beacon"]["source"]
+    info = reader.info
+    stats.update({"beacon_source": config["beacon"]["source"], "decoder": info.backend,
+                  "source_resolution": [info.source_width, info.source_height],
+                  "work_resolution": [info.width, info.height]})
     return stats
 
 

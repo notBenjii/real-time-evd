@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import importlib
 import logging
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Callable
@@ -50,6 +52,23 @@ def check_telemetry_off() -> Check:
     return ok, "telemetria OpenVINO wyłączona (tryb offline)" if ok else "telemetria OpenVINO WŁĄCZONA"
 
 
+def check_hw_decode() -> Check:
+    """Dekodowanie sprzętowe: PyAV (VA-API / VideoToolbox) albo systemowy ffmpeg -hwaccel."""
+    from av.codec.hwaccel import hwdevices_available
+
+    from src.pipeline.video_io import default_hw_device
+
+    device, pyav = default_hw_device(), hwdevices_available()
+    if device in pyav:
+        return True, f"dekodowanie sprzętowe: PyAV {device}"
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg and device in subprocess.run([ffmpeg, "-v", "quiet", "-hwaccels"], capture_output=True,
+                                           text=True).stdout:
+        return True, f"dekodowanie sprzętowe: systemowy ffmpeg -hwaccel {device} (PyAV ma tylko {pyav})"
+    return True, (f"dekodowanie sprzętowe NIEDOSTĘPNE ({device}) – działa programowe; na Ubuntu: "
+                  f"sudo apt install ffmpeg intel-media-va-driver-non-free vainfo")
+
+
 def check_h264_encoder() -> Check:
     import av
 
@@ -91,7 +110,7 @@ def main() -> int:
     if checks[2][0]:
         checks += [check_devices(), *check_model_files(), check_num_classes()]
     if checks[3][0]:
-        checks.append(check_h264_encoder())
+        checks += [check_h264_encoder(), check_hw_decode()]
     for ok, message in checks:
         log.info("[%s] %s", " OK " if ok else "BRAK", message)
     return 0 if all(ok for ok, _ in checks) else 1

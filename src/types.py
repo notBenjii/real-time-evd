@@ -94,6 +94,10 @@ class Box:
         """Przesuwa ramkę – np. z układu wycinka do układu pełnej klatki."""
         return Box(self.x_min + dx, self.y_min + dy, self.x_max + dx, self.y_max + dy)
 
+    def scale(self, sx: float, sy: float) -> Box:
+        """Przeskalowanie – np. z klatki roboczej (1080p) do oryginału (4K)."""
+        return Box(self.x_min * sx, self.y_min * sy, self.x_max * sx, self.y_max * sy)
+
     def to_int(self) -> tuple[int, int, int, int]:
         """Współrzędne całkowite do rysowania i wycinania (numpy/OpenCV)."""
         return int(self.x_min), int(self.y_min), int(math.ceil(self.x_max)), int(math.ceil(self.y_max))
@@ -184,13 +188,14 @@ class EmergencyVehicle:
     lightbar_box: Box | None = None
     track_id: int | None = None          # tylko do rysowania, nie trafia do JSON
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, scale: tuple[float, float] = (1.0, 1.0)) -> dict[str, Any]:
+        """Słownik do JSONL; `scale` przelicza ramki z klatki roboczej na piksele oryginału."""
         result: dict[str, Any] = {
             "confidence": round(float(self.confidence), 4),
-            "box_2d": self.box.to_list(),
+            "box_2d": self.box.scale(*scale).to_list(),
         }
         if self.lightbar_box is not None:
-            result["lightbar_box_2d"] = self.lightbar_box.to_list()
+            result["lightbar_box_2d"] = self.lightbar_box.scale(*scale).to_list()
         return result
 
 
@@ -201,6 +206,9 @@ class FrameResult:
     frame_id: int
     timestamp_s: float
     vehicles: list[EmergencyVehicle] = field(default_factory=list)
+    # Klatka robocza -> oryginał (np. (2.0, 2.0) dla 4K przetwarzanego w 1080p). Ramki w `vehicles`
+    # są w pikselach klatki roboczej; to_dict() zwraca je w pikselach ORYGINAŁU.
+    scale: tuple[float, float] = (1.0, 1.0)
     # Tylko do rysowania i statystyk – NIE trafia do JSON (decyzje kaskady, ramki YOLO).
     debug: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
@@ -214,7 +222,7 @@ class FrameResult:
             "frame_id": self.frame_id,
             "timestamp_s": round(self.timestamp_s, 4),
             "emergency_active": self.emergency_active,
-            "vehicles": [v.to_dict() for v in self.vehicles],
+            "vehicles": [v.to_dict(self.scale) for v in self.vehicles],
         }
 
 

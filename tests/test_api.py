@@ -33,8 +33,8 @@ def fake_part_a(frame_id: int, t: float) -> list[BeaconCandidate]:
 def run(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("api")
     video = make_synthetic_video(tmp / "s.mp4", 6, 30, BEACON_ON, BEACON_OFF)
-    reader = VideoReader(video)
-    verifier = EmergencyVerifier(CFG, fps=reader.info.fps)
+    reader = VideoReader(video, CFG["video"])
+    verifier = EmergencyVerifier(CFG, fps=reader.info.fps, scale=reader.info.scale)
     writer = OutputWriter(CFG, video, fps=reader.info.fps, output_dir=tmp / "out")
     results, untouched = [], True
     for frame_id, t, frame in reader:                       # <- pętla części A
