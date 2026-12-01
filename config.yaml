@@ -69,6 +69,16 @@ beacon_a:
   skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
   focus_track_prob: 0.05    # w focus_rois (dach pewnego pojazdu) tory od tej pewności, nawet gdy
                             # pewność klatki < min_frame_prob
+  roof_only: true           # kandydaci TYLKO na dachu pojazdu z detekcji pełnoklatkowej (full_frame.focus_rois);
+                            # kogut zawsze jest na pojeździe. Wymaga full_frame.interval_s > 0 i focus_rois: true
+  roof_only_modes: [day, dusk]  # tylko w dzień/zmierzch – w nocy YOLO często nie widzi auta, a kaskada
+                                # pozwala na alarm z samego koguta (fallback); w nocy działają reguły kolorów
+  min_flashes: 3             # kandydat tylko po >= 3 błyskach albo ze zmierzonym rytmem (FFT) – 1–2 mrugnięcia
+                             # (niebo między drzewami, odblask, znak przy ruchu kamery) to nie kogut
+  amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
+  amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
+  night_red_min_purity: 0.45  # w nocy czerwony tylko z wyraźnym rytmem (tylne lampy / STOP migają bez rytmu)…
+  night_red_wigwag_r: -0.35   # …albo naprzemienny z inną lampą (korelacja poniżej) lub wielobłysk
   pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
   profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
   debug:                    # tylko run_standalone.py --save-debug
@@ -157,7 +167,9 @@ beacon_a:
       ego_max_shift_frac: 0.15
       ego_deadzone_px: 1.5  # mniejsze przesunięcie = 0 (auto przejeżdża przez statyczny kadr)
     tracking:
-      track_window_s: 0.9   # bufor jasności toru (~27 klatek przy 30 FPS, okno FFT)
+      track_window_s: 1.5   # bufor jasności toru = okno analizy migania (~45 klatek przy 30 FPS, okno FFT);
+                            # było 0.9 – pomiar eval_part_a: fałszywe (próg 0.5) 38% -> 20% na nagraniu2,
+                            # 1. kandydat na skrzyżowaniu bez zmian (4,32 s), czułość 53% -> 40%
       track_window_min_frames: 8
       track_max_miss_s: 0.6
       track_miss_grace_s: 0.25  # po tylu sekundach ciemności prob zaczyna wygasać
@@ -201,7 +213,8 @@ beacon_a:
       purity_span: 0.30
       purity_min_factor: 0.15
       purity_warmup_factor: 0.6
-      maturity_window_frac: 0.5
+      maturity_window_frac: 0.3   # pełne zaufanie po 0.3 x okno = ~0.45 s (jak przy oknie 0.9 s) – dłuższe
+                                  # okno nie opóźnia pierwszego kandydata
       maturity_single_hit: 0.35
       quality_base: 0.35
       quality_weights: {crest: 0.35, saturation: 0.30, motion: 0.20, core: 0.15}
@@ -230,6 +243,8 @@ beacon_a:
       mv_first_flash_score: [0.5, 0.75]  # rytm 1. i 2. błysku, zanim znana jest częstotliwość (szybka reakcja)
     white:                  # [white-flash] białe, prześwietlone błyski (dzień, odległość, kompresja)
       white_enabled: true
+      white_modes: [day, dusk]    # tryby oświetlenia z białymi błyskami; w nocy (night) to reflektory –
+                                  # pomiar: nocne nagrania bez koguta 88% -> 21% klatek z alarmem (z roof_only)
       white_gate_min_px: 4        # bramka otwiera się od tylu pikseli białych błysków
       white_v_min: 230            # plama: prześwietlony piksel (linie na jezdni / lakier ~200-220 -> FP)...
       white_s_max: 110            # ...mało nasycony (nasycone -> kanały blue/red/amber)...
@@ -362,7 +377,8 @@ detector:
       num_model_classes: 1
       names: {0: lightbar}
       device: "CPU"
-      conf_threshold: 0.3
+      conf_threshold: 0.2   # 0.3 -> 0.2 (2026-12-01): z wymogiem auta czas do alarmu 7.2 s -> 0.77 s,
+                            # fałszywe alarmy 14% klatek negatywów (0.15: 15.6%, ten sam czas)
       nms_iou_threshold: 0.45
       imgsz_full: null
       imgsz_roi: 384        # taki sam jak przy treningu na wycinkach (train.lightbar.imgsz)
@@ -372,6 +388,23 @@ detector:
         expand_right: 1.5
         expand_up: 1.5
         expand_down: 1.5
+    car_model:              # zwykłe auta COCO (car/bus/truck) – plama MUSI leżeć na dachu jakiegoś auta
+      enabled: true         # (latarnie, reklamy, znaki nie leżą na aucie -> odpadają); traffic_light = suppress
+      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+      num_model_classes: 80
+      names: {2: car, 5: bus, 7: truck, 9: traffic_light}
+      device: "CPU"
+      device_full: null
+      conf_threshold: 0.25
+      nms_iou_threshold: 0.45
+      imgsz_full: 640
+      imgsz_roi: 320
+      roi:                  # jak vehicle_model: wycinek z miejscem na auto pod kogutem
+        min_roi_fraction: 0.15
+        expand_left: 3.0
+        expand_right: 3.0
+        expand_up: 1.0
+        expand_down: 6.0
 
 # --- Ścieżka „pojazd najpierw” (src/fusion/full_frame.py) ---------------------------
 # Rzadka detekcja YOLO na PEŁNEJ klatce: ratuje czułość w dzień i przy dalekich pojazdach
@@ -434,10 +467,10 @@ match:
 # --- Kaskada decyzyjna ---------------------------------------------------------
 cascade:
   verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
-  require_lightbar: false   # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
-  veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
+  require_lightbar: true    # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
+  veto_enabled: true        # YES bez auta pod plamą = brak alarmu (latarnie, reklamy, znaki)
   fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
-    enabled: true
+    enabled: false          # wyłączone: KAŻDY alarm wymaga wykrytego auta (car_model / vehicle_model)
     only_in_light_modes: [night]    # tryb oświetlenia z części A; w dzień pojazd musi być wykryty
                                     # (zmierzch odpada: dzienne nagrania bywają ocenione jako „dusk”)
     allow_unknown_light_mode: true  # źródło bez trybu oświetlenia (np. atrapa) -> fallback wolno
@@ -555,6 +588,13 @@ presets:
     detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
     detector.models.lightbar_model.device: NPU
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
+  mechanika:                # testy i film syntetyczny: na nim NIE MA aut, więc wyłączamy wymóg auta pod plamą
+    detector.models.car_model.enabled: false   # (tests/conftest.py, offline_smoke_test.sh); stara kaskada:
+    cascade.require_lightbar: false            # alarm z samych cech + fallback ramki pojazdu w nocy
+    cascade.veto_enabled: false
+    cascade.fallback_box.enabled: true
+    cascade.fallback_box.only_in_light_modes: [night, dusk, day]   # syntetyk bywa oceniony jako „dusk”
+    beacon_a.roof_only: false                  # syntetyczny „pojazd” nie jest autem dla YOLO -> brak dachu
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:
@@ -591,3 +631,5 @@ train:
       negatives_per_image: 1    # wycinki bez koguta (tło)
       min_visible: 0.4          # ramka w wycinku, jeśli widać >= 40% jej pola
       seed: 0
+      hard_negatives: "datasets/raw/hard_negatives/lightbar_crops"   # wycinki z fałszywych alarmów
+                                # (scripts/mine_negatives.py); dokładane do train; brak katalogu = nic

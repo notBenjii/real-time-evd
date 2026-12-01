@@ -362,3 +362,85 @@ def test_white_washed_out_strobe_detected():
 
 def test_white_passing_car_ignored():
     assert max(_white_run("white_car")) < 0.3, "białe auto przejeżdżające raz to nie kogut"
+
+
+# --------------------------------------------------------------------------- roof_only (kogut tylko na pojeździe)
+@pytest.mark.parametrize("roof_only,rois,expect_any", [
+    (True, [(250, 120, 390, 200)], True),     # dach pojazdu z syntetyku → kogut przechodzi
+    (True, [(0, 300, 100, 360)], False),      # pojazd gdzie indziej → nic
+    (True, [], False),                        # brak wykrytych pojazdów → nic
+    (False, [], True),                        # filtr wyłączony → jak dawniej
+])
+def test_roof_only_keeps_candidates_on_vehicle_roof(roof_only, rois, expect_any):
+    from src.types import Box
+    cfg = {**CFG, "beacon_a": {**CFG["beacon_a"], "roof_only": roof_only}}
+    src = PreAIBeaconSource(cfg)
+    src.configure(FPS, None)
+    src.set_focus_rois([Box(*r) for r in rois])
+    cands = []
+    for i in range(int(5 * FPS)):
+        cands += src.get_candidates(draw_frame(i / FPS, 2.0, 5.0), i, i / FPS)
+    assert bool(cands) is expect_any
+    if roof_only and cands:
+        assert all(any(Box(*r).contains_point(*c.box.center) for r in rois) for c in cands)
+
+
+# --------------------------------------------------------------------------- białe błyski tylko w dzień / o zmierzchu
+@pytest.mark.parametrize("modes,expect_white", [(["day", "dusk"], False), (["day", "dusk", "night"], True)])
+def test_white_flashes_ignored_at_night(modes, expect_white):
+    cfg = dataclasses.replace(PRE, white_modes=tuple(modes))
+    pipe = PreAIPipeline(W, H, FPS, cfg)
+    saw_white = False
+    for i in range(int(3 * FPS)):
+        frame = np.full((H, W, 3), 15, np.uint8)                       # noc: bardzo ciemno
+        if (i / FPS * 4) % 1.0 < 0.5:
+            cv2.circle(frame, LIGHT_XY, 8, (255, 255, 255), -1)        # biały błysk 4 Hz (jak reflektor/stroboskop)
+        pipe.process_bgr(frame, i)
+        saw_white |= any(t.color == 3 for t in pipe.tracker._tracks.values())
+    assert pipe.scene.mode == "night"
+    assert saw_white is expect_white
+
+
+def test_roof_only_off_outside_roof_only_modes():
+    """W trybie spoza roof_only_modes (np. noc) kaskada pozwala na alarm z samego koguta – filtr nie tnie."""
+    cfg = {**CFG, "beacon_a": {**CFG["beacon_a"], "roof_only": True, "roof_only_modes": []}}
+    src = PreAIBeaconSource(cfg)
+    src.configure(FPS, None)
+    src.set_focus_rois([])
+    cands = []
+    for i in range(int(5 * FPS)):
+        cands += src.get_candidates(draw_frame(i / FPS, 2.0, 5.0), i, i / FPS)
+    assert cands
+
+
+# --------------------------------------------------------------------------- reguły kolorów (amber bonus, red w nocy z rytmem)
+def _cand(color, x, purity=None, **extra):
+    from src.types import BeaconCandidate, BeaconFeatures, Box
+    return BeaconCandidate(0, Box.from_center(x, 100, 10, 10), 0.9, 0,
+                           BeaconFeatures(flicker_score=purity, color=color, extra=extra))
+
+
+@pytest.mark.parametrize("cands,mode,kept", [
+    ([_cand("amber", 100)], "day", []),                                  # sam pomarańczowy → odpada
+    ([_cand("amber", 100), _cand("blue", 150)], "day", ["amber", "blue"]),  # przy niebieskim → zostaje
+    ([_cand("amber", 100), _cand("blue", 600)], "day", ["blue"]),        # niebieski daleko → amber odpada
+    ([_cand("red", 100, purity=0.1)], "night", []),                      # czerwony w nocy bez rytmu → odpada
+    ([_cand("red", 100, purity=0.1)], "day", ["red"]),                   # w dzień reguła nie działa
+    ([_cand("red", 100, purity=0.8)], "night", ["red"]),                 # czysty rytm → zostaje
+    ([_cand("red", 100, is_multi_flash=True)], "night", ["red"]),        # wielobłysk → zostaje
+    ([_cand("red", 100, wigwag_corr=-0.8)], "night", ["red"]),           # naprzemienność (wig-wag) → zostaje
+])
+def test_color_rules(cands, mode, kept):
+    src = PreAIBeaconSource(CFG)
+    assert [c.features.color for c in src._color_rules(cands, mode, 1000)] == kept
+
+
+# --------------------------------------------------------------------------- min_flashes (kogut miga rytmicznie, nie 1–2 razy)
+@pytest.mark.parametrize("flashes,fft_hz,keep", [
+    (2, 0.0, False),   # dwa mrugnięcia bez rytmu (niebo między gałęziami, odblask) → odpada
+    (3, 0.0, True),    # trzy błyski → zostaje
+    (1, 2.3, True),    # zmierzony rytm FFT → zostaje
+])
+def test_min_flashes(flashes, fft_hz, keep):
+    track = dataclasses.replace(_track(0.5, 0.3), flash_count=flashes, fft_hz=fft_hz)
+    assert PreAIBeaconSource(CFG)._keep(track, 0.1) is keep

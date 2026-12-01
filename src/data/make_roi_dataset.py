@@ -89,6 +89,17 @@ def crops_for_image(boxes: list[Box], w: int, h: int, roi_cfg: dict[str, Any], p
     return result
 
 
+def add_hard_negatives(src: Path, dst: Path) -> int:
+    """Gotowe wycinki trudnych negatywów (scripts/mine_negatives.py) -> trening, puste etykiety."""
+    images = sorted(src.glob("images/*.jpg")) if src.exists() else []
+    for image in images:
+        shutil.copy2(image, dst / "images" / f"hardneg__{image.name}")
+        (dst / "labels" / f"hardneg__{image.stem}.txt").write_text("")
+    if images:
+        log.info("Trudne negatywy z filmów: %d wycinków -> %s", len(images), dst)
+    return len(images)
+
+
 def make_roi_dataset(src: Path, dst: Path, config: dict[str, Any]) -> dict[str, int]:
     """Buduje dst/{train,val,test} z wycinków; zwraca liczbę wycinków per podzbiór."""
     p = config["train"]["lightbar"]["roi_dataset"]
@@ -112,6 +123,8 @@ def make_roi_dataset(src: Path, dst: Path, config: dict[str, Any]) -> dict[str, 
                 cv2.imwrite(str(dst / split / "images" / f"{name}.jpg"), image[y0:y1, x0:x1])
                 (dst / split / "labels" / f"{name}.txt").write_text("\n".join(lines) + ("\n" if lines else ""))
                 counts[split] += 1
+    if p.get("hard_negatives"):
+        counts["train"] += add_hard_negatives(resolve_path(p["hard_negatives"]), dst / "train")
     data = {"path": str(dst), "train": "train/images", "val": "val/images", "test": "test/images",
             "names": {0: "lightbar"}}
     (dst / "data.yaml").write_text(yaml.safe_dump(data, sort_keys=False))

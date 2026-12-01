@@ -2,11 +2,12 @@
 import cv2
 import numpy as np
 
-from src.config import load_config
+from src.config import load_config, merge_overrides
 from src.data.make_roi_dataset import labels_in_crop, make_roi_dataset
 from src.types import Box
 
-CFG = load_config()
+# Bez trudnych negatywów z dysku (scripts/mine_negatives.py) – liczymy tylko wycinki z danych testu.
+CFG = merge_overrides(load_config(), {"train.lightbar.roi_dataset.hard_negatives": None})
 
 
 def test_labels_relative_to_crop_and_min_visible():

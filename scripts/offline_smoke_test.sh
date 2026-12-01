@@ -13,6 +13,8 @@ PY=".venv/bin/python"
 [ -x "$PY" ] || PY="python3"
 
 VIDEO="${1:-videos/synthetic_night.mp4}"
+# Film syntetyczny nie ma aut, a domyślny config wymaga auta pod plamą -> preset `mechanika` (stara kaskada).
+export EVD_PRESET="${EVD_PRESET:-mechanika}"
 if [ ! -f "$VIDEO" ]; then
   echo "Brak $VIDEO – generuję nocny film syntetyczny"
   "$PY" scripts/make_synthetic_video.py "$VIDEO" --night

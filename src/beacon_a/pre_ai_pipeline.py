@@ -124,7 +124,11 @@ class PreAIPipeline:
         """Bramka + scena (Etap 1), tracker z ego-motion (Etap 2)."""
         st, t1 = self.stats, time.perf_counter()
         roi = proc[self.y0:self.y1]                        # widok, bez kopii
-        white_hit = self.white is not None and self.white.update(roi) >= self.cfg.white_gate_min_px
+        # [white-flash] mapa białych błysków uczy się tła stale, ale liczy się tylko w trybach z white_modes:
+        # w nocy białe błyski to prawie zawsze reflektory (kogut w nocy zachowuje kolor)
+        white_px = self.white.update(roi) if self.white is not None else 0
+        use_white = self.white is not None and self.scene.mode in self.cfg.white_modes
+        white_hit = use_white and white_px >= self.cfg.white_gate_min_px
         active = self.gate.step(roi, white_hit)          # [white-flash] białe błyski też otwierają bramkę
         self.scene.observe(roi)
         st.light_mode_frames[self.scene.mode] += 1
@@ -138,7 +142,7 @@ class PreAIPipeline:
         self.last_ego = self.scene.ego_shift() if self.cfg.ego_motion else (0.0, 0.0)
         st.ego_abs_sum += abs(complex(*self.last_ego))
         prob = self.tracker.update(roi, frame_idx, *self.last_ego, self.scene.mode,
-                                   self.white.mask if self.white is not None else None)
+                                   self.white.mask if use_white else None)
         self.last_stage2_ms = (time.perf_counter() - t2) * 1e3
         st.stage2_s += self.last_stage2_ms / 1e3
         st.stage2_frames += 1
