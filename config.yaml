@@ -370,6 +370,24 @@ detector:
         expand_right: 1.5
         expand_up: 1.5
         expand_down: 1.5
+    car_model:              # zwykłe auta COCO (car/bus/truck) – plama MUSI leżeć na dachu jakiegoś auta
+      enabled: false        # (latarnie, reklamy, znaki nie leżą na aucie -> odpadają); traffic_light = suppress
+                            # włącza wariant D: bash scripts/check_quality.sh --variant D
+      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+      num_model_classes: 80
+      names: {2: car, 5: bus, 7: truck, 9: traffic_light}
+      device: "CPU"
+      device_full: null
+      conf_threshold: 0.25
+      nms_iou_threshold: 0.45
+      imgsz_full: 640
+      imgsz_roi: 320
+      roi:                  # jak vehicle_model: wycinek z miejscem na auto pod kogutem
+        min_roi_fraction: 0.15
+        expand_left: 3.0
+        expand_right: 3.0
+        expand_up: 1.0
+        expand_down: 6.0
 
 # --- Ścieżka „pojazd najpierw” (src/fusion/full_frame.py) ---------------------------
 # Rzadka detekcja YOLO na PEŁNEJ klatce: ratuje czułość w dzień i przy dalekich pojazdach

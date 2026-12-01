@@ -66,7 +66,8 @@ step_collect() {
 step_review() {
   local dir=datasets/raw/hard_negatives/review
   echo "== review: $(ls "$dir" | wc -l | tr -d ' ') wycinków w $dir"
-  echo "   USUŃ (Cmd+Backspace w Finderze) te, na których jest PRAWDZIWY kogut / pojazd uprzywilejowany."
+  echo "   USUŃ (Cmd+Backspace w Finderze) TYLKO te, na których jest PRAWDZIWY kogut / pojazd uprzywilejowany."
+  echo "   Wszystko inne (światła stopu, latarnie, reklamy) ZOSTAW – to są negatywy do treningu."
   echo "   Wskazówka: Finder -> widok ikon (Cmd+1), suwak wielkości ikon w prawym dolnym rogu."
   command -v open >/dev/null && open "$dir"
   read -r -p "   Gotowe? Enter = dalej, Ctrl+C = przerwij (wrócisz: --from apply) "

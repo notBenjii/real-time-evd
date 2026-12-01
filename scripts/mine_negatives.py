@@ -158,6 +158,10 @@ def clean_previous() -> None:
 def apply(max_vehicle: int) -> None:
     """Krok 3: przejrzane negatywy -> surowe zbiory + split.yaml."""
     kept, rejected = reviewed()
+    if len(rejected) > len(kept):
+        raise SystemExit(f"W przeglądzie usunięto {len(rejected)} klatek, zostało {len(kept)}. Usuwa się TYLKO "
+                         "wycinki z prawdziwym kogutem (reszta to negatywy do treningu). Od nowa: "
+                         "rm -rf datasets/raw/hard_negatives/{review,frames} i krok collect.")
     frames_dir, rng = resolve_path(WORK_DIR) / "frames", random.Random(0)
     clean_previous()
     frame_stems = sorted(kept)

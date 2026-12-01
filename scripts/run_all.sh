@@ -4,6 +4,7 @@
 # Użycie:
 #   bash scripts/run_all.sh                 # wariant B (model kogutów wymagany), wideo z wyjaśnieniami
 #   bash scripts/run_all.sh --variant C     # A = obecny config, B = + kogut wymagany, C = B + on_delay 0.5 s
+#                                           # D = B + auto wymagane (COCO car/bus/truck, bez fallbacku, weto YES)
 #   bash scripts/run_all.sh --no-video      # bez zapisu wideo (szybciej, czysty FPS)
 #   bash scripts/run_all.sh --no-explain    # wideo bez podpisów „co system uważa za kogut”
 #   bash scripts/run_all.sh --device GPU    # urządzenie OpenVINO (laptop Intel: GPU / NPU)
@@ -38,7 +39,10 @@ case "$VARIANT" in
   B) SETS=(--set detector.models.lightbar_model.enabled=true --set cascade.require_lightbar=true) ;;
   C) SETS=(--set detector.models.lightbar_model.enabled=true --set cascade.require_lightbar=true
            --set temporal.on_delay_s=0.5) ;;
-  *) echo "Wariant musi być A, B albo C"; exit 1 ;;
+  D) SETS=(--set detector.models.lightbar_model.enabled=true --set cascade.require_lightbar=true
+           --set detector.models.car_model.enabled=true --set cascade.fallback_box.enabled=false
+           --set cascade.veto_enabled=true) ;;
+  *) echo "Wariant musi być A, B, C albo D"; exit 1 ;;
 esac
 
 OUT="outputs/all_$(date +%Y%m%d-%H%M%S)"
