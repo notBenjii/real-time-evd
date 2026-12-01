@@ -89,15 +89,22 @@ def crops_for_image(boxes: list[Box], w: int, h: int, roi_cfg: dict[str, Any], p
     return result
 
 
-def add_hard_negatives(src: Path, dst: Path) -> int:
-    """Gotowe wycinki trudnych negatywów (scripts/mine_negatives.py) -> trening, puste etykiety."""
+def add_mined(src: Path, dst: Path, prefix: str, repeat: int = 1) -> int:
+    """Gotowe wycinki z filmów (scripts/mine_negatives.py, scripts/mine_positives.py) -> trening.
+
+    Etykieta z src/labels/<nazwa>.txt, a gdy jej nie ma – pusta (= negatyw). `repeat` > 1 powiela
+    wycinki (mało ich wobec tysięcy wycinków z Roboflow, a to dokładnie nasza dziedzina: dashcam)."""
     images = sorted(src.glob("images/*.jpg")) if src.exists() else []
     for image in images:
-        shutil.copy2(image, dst / "images" / f"hardneg__{image.name}")
-        (dst / "labels" / f"hardneg__{image.stem}.txt").write_text("")
+        label = src / "labels" / f"{image.stem}.txt"
+        text = label.read_text() if label.exists() else ""
+        for r in range(repeat):
+            name = f"{prefix}{r}__{image.stem}" if repeat > 1 else f"{prefix}__{image.stem}"
+            shutil.copy2(image, dst / "images" / f"{name}.jpg")
+            (dst / "labels" / f"{name}.txt").write_text(text)
     if images:
-        log.info("Trudne negatywy z filmów: %d wycinków -> %s", len(images), dst)
-    return len(images)
+        log.info("Wycinki z filmów (%s): %d x%d -> %s", prefix, len(images), repeat, dst)
+    return len(images) * repeat
 
 
 def make_roi_dataset(src: Path, dst: Path, config: dict[str, Any]) -> dict[str, int]:
@@ -124,7 +131,10 @@ def make_roi_dataset(src: Path, dst: Path, config: dict[str, Any]) -> dict[str, 
                 (dst / split / "labels" / f"{name}.txt").write_text("\n".join(lines) + ("\n" if lines else ""))
                 counts[split] += 1
     if p.get("hard_negatives"):
-        counts["train"] += add_hard_negatives(resolve_path(p["hard_negatives"]), dst / "train")
+        counts["train"] += add_mined(resolve_path(p["hard_negatives"]), dst / "train", "hardneg")
+    if p.get("video_positives"):
+        counts["train"] += add_mined(resolve_path(p["video_positives"]), dst / "train", "vidpos",
+                                     p.get("video_positives_repeat", 1))
     data = {"path": str(dst), "train": "train/images", "val": "val/images", "test": "test/images",
             "names": {0: "lightbar"}}
     (dst / "data.yaml").write_text(yaml.safe_dump(data, sort_keys=False))

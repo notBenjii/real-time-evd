@@ -639,3 +639,6 @@ train:
       seed: 0
       hard_negatives: "datasets/raw/hard_negatives/lightbar_crops"   # wycinki z fałszywych alarmów
                                 # (scripts/mine_negatives.py); dokładane do train; brak katalogu = nic
+      video_positives: "datasets/raw/video_positives/lightbar_crops"   # koguty z naszych filmów
+                                # (scripts/mine_positives.py, po przeglądzie); brak katalogu = nic
+      video_positives_repeat: 2 # powielenie (kilkaset wycinków wobec ~7.5 tys. z Roboflow)

@@ -112,6 +112,7 @@ pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
 | sama część A | `python scripts/eval_part_a.py videos/a.mp4 videos/b.mp4 [--profile cctv]` |
 | negatywy z filmów bez koguta | `python scripts/extract_frames.py` |
 | trudne negatywy z fałszywych alarmów → dotrenowanie (całość, ustawienia na górze skryptu) | `bash scripts/hard_negatives.sh` (`--from collect`, `--only review`…) |
+| koguty z naszych filmów (odcinki z labels/) → przegląd → dotrenowanie modelu koguta | `python scripts/mine_positives.py collect outputs/all_<czas>`, potem przegląd w Finderze (usuń wycinki BEZ koguta), `python scripts/mine_positives.py apply`, `bash scripts/retrain.sh lightbar --finetune` |
 | ponowny trening + eksport | `bash scripts/retrain.sh vehicle` (albo `lightbar`, `all`; `--trial`, `--finetune`) |
 | podgląd treningu (pasek, czas do końca) | `python scripts/train_progress.py --wait-new` (retrain.sh otwiera sam) |
 | liczby na slajdy | `python scripts/presentation_stats.py` → `outputs/presentation/stats_*.md` |

@@ -1,0 +1,21 @@
+{
+  "video": "pd_straz.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 0.1,
+      "end_s": 4.979,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 4.979,
+      "end_s": 6.567,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 6.984,
+      "end_s": 14.47,
+      "first_flash_s": null
+    }
+  ]
+}
