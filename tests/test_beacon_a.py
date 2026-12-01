@@ -194,7 +194,9 @@ def test_team_synthetic_roof_beacon_found_blinker_ignored():
     for i in range(int(5 * FPS)):
         cands.extend(src.get_candidates(draw_frame(i / FPS, 2.0, 5.0), i, i / FPS))
     roof = [c for c in cands if c.box.y_max <= BEACON_LEFT[3] + 10]
-    assert roof and min(c.frame_id for c in roof) / FPS <= 2.5, "kogut najpóźniej 0.5 s po starcie"
+    # 3 błyski (min_flashes) przy 4 Hz ≈ 0.5 s + poczekalnia przed YOLO (confirm_s)
+    limit = 2.5 + CFG["beacon_a"]["confirm_s"] + 0.1
+    assert roof and min(c.frame_id for c in roof) / FPS <= limit, f"kogut najpóźniej {limit - 2:.1f} s po starcie"
     assert not [c for c in cands if c.box.y_min >= BLINKER[1] - 10], "kierunkowskaz nie jest kandydatem"
     assert all(2.0 <= c.features.frequency_hz <= 8.0 for c in roof if c.features.frequency_hz)
 
@@ -444,3 +446,24 @@ def test_color_rules(cands, mode, kept):
 def test_min_flashes(flashes, fft_hz, keep):
     track = dataclasses.replace(_track(0.5, 0.3), flash_count=flashes, fft_hz=fft_hz)
     assert PreAIBeaconSource(CFG)._keep(track, 0.1) is keep
+
+
+def test_stale_track_not_passed():
+    """Tor niewidziany dłużej niż max_missed_s ma starą pozycję – ramka byłaby na drodze za autem."""
+    src = PreAIBeaconSource(CFG)
+    fresh = dataclasses.replace(_track(0.5, 0.3), flash_count=5, missed_frames=0)
+    stale = dataclasses.replace(fresh, missed_frames=int(CFG["beacon_a"]["max_missed_s"] * 30) + 3)
+    assert src._keep(fresh, 0.1) and not src._keep(stale, 0.1)
+
+
+# --------------------------------------------------------------------------- poczekalnia przed YOLO (confirm_s)
+def test_confirm_queue_drops_short_lived_tracks():
+    src = PreAIBeaconSource(CFG)
+    wait = CFG["beacon_a"]["confirm_s"]
+    c = _cand("blue", 100)
+    assert src._confirm([c], 0, 0.0) == []                       # nowy tor czeka
+    assert src._confirm([c], 1, wait / 2) == []
+    assert src._confirm([c], 2, wait + 0.01) == [c]              # przetrwał poczekalnię → do YOLO
+    gap = CFG["beacon_a"]["confirm_gap_frames"]
+    assert src._confirm([], 3, wait + 0.05) == []                # zniknął…
+    assert src._confirm([c], 4 + gap, wait + 0.2) == []          # …i wrócił po przerwie: czeka od nowa
