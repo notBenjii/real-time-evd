@@ -1,7 +1,9 @@
 # CI: testy i smoke test na każdym pull requeście i pushu do main.
-# Model: tymczasowy YOLO11n z COCO eksportowany do OpenVINO (cache – eksport tylko przy zmianie
-# src/train/export.py). Runner GitHuba ma tylko CPU (bez iGPU/NPU) – urządzenia Intela
-# sprawdzamy lokalnie: bash scripts/offline_smoke_test.sh.
+# Modele: nasze z najnowszego wydania GitHub Releases `models-*` (scripts/get_models.sh) +
+# zapasowy YOLO11n z COCO eksportowany do OpenVINO (cache – eksport tylko przy zmianie
+# src/train/export.py). Brak któregokolwiek włączonego modelu = błąd CI (a nie pominięte testy).
+# Runner GitHuba ma tylko CPU (bez iGPU/NPU) – urządzenia Intela sprawdzamy lokalnie:
+# bash scripts/offline_smoke_test.sh.
 name: testy
 
 on:
@@ -33,8 +35,8 @@ jobs:
       - name: Biblioteki systemowe (OpenCV z GUI potrzebuje libGL)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
 
-      - name: Zależności runtime (+ imagehash do testów narzędzi danych)
-        run: pip install -r requirements-runtime.txt imagehash
+      - name: Zależności runtime (+ imagehash i scikit-learn do testów narzędzi danych / treningu)
+        run: pip install -r requirements-runtime.txt imagehash scikit-learn
 
       - name: Cache modelu COCO (OpenVINO)
         id: model-cache
@@ -50,8 +52,24 @@ jobs:
           pip install ultralytics
           python -m src.train.export --weights yolo11n.pt
 
+      - name: Nasze modele z GitHub Releases (models-*)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get_models.sh
+
+      - name: Wszystkie włączone modele z config.yaml są na miejscu
+        run: |
+          python - <<'PY'
+          from src.config import enabled_models, load_config, resolve_path
+          missing = [f"{name}: {m['model_xml']}" for name, m in enabled_models(load_config()).items()
+                     if not resolve_path(m["model_xml"]).exists()]
+          if missing:
+              raise SystemExit("Brak modeli (testy end-to-end byłyby po cichu pominięte): " + "; ".join(missing))
+          print("Modele OK")
+          PY
+
       - name: pytest
-        run: python -m pytest -q
+        run: python -m pytest -q -rs
 
       - name: Smoke test (CLI na nocnym filmie syntetycznym, musi być alarm)
         run: bash scripts/offline_smoke_test.sh

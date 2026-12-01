@@ -146,6 +146,10 @@ class VehicleDetector:
     def __init__(self, config: dict[str, Any], core: ov.Core | None = None) -> None:
         core = core or ov.Core()
         common = config["detector"]
+        if common.get("cache_dir"):              # kompilacja na GPU/NPU tylko za pierwszym razem
+            cache = resolve_path(common["cache_dir"])
+            cache.mkdir(parents=True, exist_ok=True)
+            core.set_property({"CACHE_DIR": str(cache)})
         self.models = [YoloModel(n, m, common, core) for n, m in enabled_models(config).items()]
         if not self.models:
             raise ValueError("Żaden model nie jest włączony (config.yaml -> detector.models.*.enabled)")
@@ -187,11 +191,15 @@ class VehicleDetector:
         """Detekcja na wycinkach wokół jednego koguta."""
         return self.detect_rois(frame, [beacon])[0]
 
-    def detect_rois(self, frame: np.ndarray, beacons: list[Box]) -> list[list[VehicleDetection]]:
-        """Dla każdego koguta: detekcje wszystkich modeli z imgsz_roi (każdy na swoim wycinku)."""
+    def detect_rois(self, frame: np.ndarray, beacons: list[Box],
+                    only: set[str] | None = None) -> list[list[VehicleDetection]]:
+        """Dla każdego koguta: detekcje modeli z imgsz_roi (każdy na swoim wycinku).
+
+        `only` = nazwy modeli do uruchomienia (np. tylko lightbar_model, gdy pojazd jest już znany).
+        """
         h, w = frame.shape[:2]
         jobs = [(m, m.cfg["imgsz_roi"], [m.roi_for(b, w, h) for b in beacons])
-                for m in self.models if m.cfg.get("imgsz_roi")]
+                for m in self.models if m.cfg.get("imgsz_roi") and (only is None or m.name in only)]
         return self._run(frame, jobs, len(beacons))
 
     def _run(self, frame: np.ndarray, jobs: list, count: int) -> list[list[VehicleDetection]]:

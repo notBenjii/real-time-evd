@@ -7,7 +7,7 @@ import numpy as np
 
 from .blobs import Detection
 from .flicker_analysis import FFTTables, bursts, freq_score, half_period_hz, hysteresis, spectrum
-from .pre_ai_config import BLUE, RED, PreAIConfig
+from .pre_ai_config import BLUE, RED, WHITE, PreAIConfig
 
 
 class TrackState:
@@ -17,7 +17,9 @@ class TrackState:
                  "ring", "head", "count", "age", "hits", "miss", "resid_ema", "sat_ema", "val_ema",
                  "bg_ema", "core_hits", "series", "rng", "lit", "hz", "hz_edges", "fft_hz", "purity",
                  "snr", "multi_flash", "crest", "duty", "motion", "base_prob", "prob", "group",
-                 "wigwag_r", "is_reflection")
+                 "wigwag_r", "is_reflection",
+                 # [motion-verify] historia zapaleń przez całe życie toru + wynik weryfikacji
+                 "flash_pts", "flash_total", "since_flash", "flashes", "path_rms", "motion_verif")
 
     def __init__(self, tid: int, color: int, d: Detection, frame_idx: int, window: int,
                  gx: float, gy: float) -> None:
@@ -35,10 +37,23 @@ class TrackState:
         self.base_prob = self.prob = self.wigwag_r = 0.0
         self.multi_flash = self.is_reflection = False
         self.group = -1
+        # [motion-verify] (klatka, sx, sy) każdego zapalenia, układ stabilizowany; narodziny = 1. zapalenie
+        self.flash_pts: list[tuple[int, float, float]] = [(frame_idx, self.last_sx, self.last_sy)]
+        self.flash_total, self.flashes, self.path_rms, self.motion_verif = 1, 0, 0.0, 0.0
+        self.since_flash = 0                             # [motion-verify] klatki od ostatniego zapalenia
+
+    def record_flash(self, frame_idx: int, sx: float, sy: float, keep: int) -> None:
+        """[motion-verify] Plama wróciła po ciemnej fazie → nowe zapalenie (trzymamy ostatnie `keep`)."""
+        self.flash_pts.append((frame_idx, sx, sy))
+        if len(self.flash_pts) > keep:
+            del self.flash_pts[0]
+        self.flash_total += 1
+        self.since_flash = 0
 
     def push_sample(self, value: float) -> None:
         """Dopisuje próbkę jasności do bufora pierścieniowego."""
         self.ring[self.head] = value
+        self.since_flash += 1                            # [motion-verify]
         self.head = (self.head + 1) % self.ring.shape[0]
         self.count += 1
         self.age += 1
@@ -60,6 +75,7 @@ class TrackScorer:
         self.fps, self.window, self.max_miss, self.miss_grace, self.cfg = fps, window, max_miss, miss_grace, cfg
         self.fft = FFTTables(fps, cfg)
         self.burst_gap = max(cfg.burst_gap_min_frames, int(round(cfg.burst_gap_s * fps)))
+        self.isolated_frames = max(1, int(round(cfg.mv_isolated_after_s * fps)))   # [motion-verify]
 
     def fft_reliable(self, n: int) -> bool:
         """Rozdzielczość FFT (fps/n) wystarcza, by odróżnić kierunkowskaz od stroboskopu."""
@@ -71,12 +87,14 @@ class TrackScorer:
         if s.shape[0] < self.cfg.min_series_len:
             t.hz = t.hz_edges = t.fft_hz = t.purity = t.snr = t.crest = t.duty = t.lit = t.rng = 0.0
             t.multi_flash, t.base_prob = False, 0.0
+            t.flashes, t.path_rms, t.motion_verif = 0, 0.0, 0.0
             return
-        rising = self._signal(t, s)
+        rising, starts_on = self._signal(t, s)
         self._spectral(t, s, rising)
+        self._motion_verify(t, len(rising) + int(starts_on))
         t.base_prob = self._score(t, s.shape[0])
 
-    def _signal(self, t: TrackState, s: np.ndarray) -> list[int]:
+    def _signal(self, t: TrackState, s: np.ndarray) -> tuple[list[int], bool]:
         """Jasność bieżąca, crest factor, duty cycle i częstotliwość z półokresów."""
         lo, hi, mean = float(s.min()), float(s.max()), float(s.mean())
         t.lit = float(s[-1]) / hi if hi > 0.0 else 0.0
@@ -84,10 +102,39 @@ class TrackScorer:
         t.rng = hi - lo
         if t.rng < self.cfg.signal_min_range:
             t.hz_edges, t.duty = 0.0, (1.0 if mean > self.cfg.signal_min_range else 0.0)
-            return []
+            return [], False
         tr = hysteresis(s.tolist(), lo, t.rng, self.cfg)
         t.duty, t.hz_edges = tr.duty, half_period_hz(tr.all, self.fps)
-        return tr.rising
+        return tr.rising, tr.starts_on
+
+    def _motion_verify(self, t: TrackState, flashes: int) -> None:
+        """[motion-verify] Mnożnik base_prob: liczba błysków × spójność trajektorii błysków.
+
+        Pojedyncze mignięcie → mv_single_flash_factor; pozycje kolejnych zapaleń (układ stabilizowany,
+        bez ruchu kamery, przez całe życie toru) powinny leżeć na prostej (postój / ruch jednostajny).
+        """
+        cfg = self.cfg
+        t.flashes = flashes = max(flashes, t.flash_total)   # wolny kogut: < 2 błysków w oknie FFT
+        if flashes <= 1:                                 # 1 błysk: kara dopiero, gdy nie przyszedł następny
+            flash_f = cfg.mv_single_flash_factor if t.since_flash > self.isolated_frames else 1.0
+        else:
+            span = max(1, cfg.mv_min_flashes - 1)
+            flash_f = _clip(cfg.mv_single_flash_factor
+                            + (1.0 - cfg.mv_single_flash_factor) * (flashes - 1) / span, 0.0)
+        coh = self._path_coherence(t)
+        t.motion_verif = flash_f * (cfg.mv_coherence_floor + (1.0 - cfg.mv_coherence_floor) * coh)
+
+    def _path_coherence(self, t: TrackState) -> float:
+        """[motion-verify] Pozycje kolejnych zapaleń (całe życie toru) vs prosta MNK x(t), y(t)."""
+        cfg = self.cfg
+        if len(t.flash_pts) < cfg.mv_min_points:
+            t.path_rms = 0.0
+            return cfg.mv_coherence_prior
+        pts = np.array(t.flash_pts, np.float32)
+        t.path_rms = math.sqrt(_line_mse(pts[:, 0], pts[:, 1]) + _line_mse(pts[:, 0], pts[:, 2]))
+        # tolerancja: drgania centroidu belki, hamowanie/skręt auta – kara dopiero powyżej `tol`
+        tol = cfg.mv_scale_mult * max(cfg.motion_min_scale_px, cfg.motion_size_mult * max(t.w, t.h, 1.0))
+        return math.exp(-max(0.0, t.path_rms - tol) / tol)
 
     def _spectral(self, t: TrackState, s: np.ndarray, rising: list[int]) -> None:
         """FFT + wielobłysk, potem wybór częstotliwości używanej do oceny."""
@@ -108,10 +155,11 @@ class TrackScorer:
     def _score(self, t: TrackState, n: int) -> float:
         """base_prob = dojrzałość × rytm × czystość × wygląd × jakość, z karami."""
         cfg = self.cfg
-        freq_s = 1.0 if t.multi_flash else freq_score(t.hz, t.color, cfg)
+        freq_s = self._freq_factor(t)
         maturity = min(1.0, t.age / (cfg.maturity_window_frac * self.window))
         maturity *= 1.0 if t.hits >= 2 else cfg.maturity_single_hit
         p = maturity * freq_s * self._purity_factor(t, n) * self._appearance_factor(t)
+        p *= t.motion_verif                              # [motion-verify] spójność błysków w czasie i przestrzeni
         p *= cfg.quality_base + (1.0 - cfg.quality_base) * self._quality(t)
         if t.duty > cfg.steady_duty:
             p *= cfg.steady_penalty                      # świeci prawie cały czas
@@ -120,6 +168,17 @@ class TrackScorer:
         if t.miss > self.miss_grace:                     # zgaszony dłużej niż przerwa stroboskopu
             p *= max(0.0, 1.0 - (t.miss - self.miss_grace) / (self.max_miss - self.miss_grace + 1))
         return min(1.0, p)
+
+    def _freq_factor(self, t: TrackState) -> float:
+        """Rytm; [motion-verify] przed pomiarem częstotliwości wstępny wynik rosnący z każdym błyskiem."""
+        cfg = self.cfg
+        if t.multi_flash:
+            return 1.0
+        f = freq_score(t.hz, t.color, cfg)
+        early = cfg.mv_first_flash_score
+        if t.hz < cfg.freq_steady_hz and 1 <= t.flashes <= len(early) and t.since_flash <= self.isolated_frames:
+            f = max(f, early[t.flashes - 1])             # częstotliwość jeszcze nieznana – nie zerujemy
+        return f
 
     def _red_paint_like(self, t: TrackState) -> bool:
         """Czerwona plama bez prześwietlonego rdzenia i bez czystego rytmu (niski SNR)."""
@@ -154,9 +213,21 @@ class TrackScorer:
         t.motion = math.exp(-t.resid_ema / scale) if t.hits >= 2 else cfg.motion_prior
         crest_s = _clip((t.crest - cfg.crest_norm[0]) / (cfg.crest_norm[1] - cfg.crest_norm[0]), 0.0)
         sat_s = _clip((t.sat_ema - cfg.saturation_norm[0]) / (cfg.saturation_norm[1] - cfg.saturation_norm[0]), 0.0)
+        if t.color == WHITE:
+            sat_s = 1.0                                  # [white-flash] biały z definicji nienasycony (wymuszone w masce)
         core_ratio = t.core_hits / max(1, t.hits)
         return (wq["crest"] * crest_s + wq["saturation"] * sat_s
                 + wq["motion"] * t.motion + wq["core"] * core_ratio)
+
+
+def _line_mse(ti: np.ndarray, v: np.ndarray) -> float:
+    """[motion-verify] Średni kwadrat reszt prostej MNK v ≈ a + b·t (wzór zamknięty, bez polyfit)."""
+    tc = ti - ti.mean()
+    vc = v - v.mean()
+    den = float(tc @ tc)
+    b = float(tc @ vc) / den if den > 0.0 else 0.0
+    r = vc - b * tc
+    return float(r @ r) / v.shape[0]
 
 
 def _clip(v: float, lo: float) -> float:

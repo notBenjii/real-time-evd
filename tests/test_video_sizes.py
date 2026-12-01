@@ -16,7 +16,9 @@ from src.pipeline.run_video import process_video
 from src.pipeline.video_io import VideoReader, VideoWriter, work_size
 
 # Syntetyczny „pojazd” jest niewidoczny dla YOLO -> fallback dopuszczony w każdym trybie oświetlenia.
-CFG = merge_overrides(load_config(), {"cascade.fallback_box.only_in_light_modes": ["night", "dusk", "day"]})
+# Model kogutów wyłączony: sprawdzamy przeliczanie ramek (z fallbacku), nie jakość detekcji.
+CFG = merge_overrides(load_config(), {"cascade.fallback_box.only_in_light_modes": ["night", "dusk", "day"],
+                                      "detector.models.lightbar_model.enabled": False})
 needs_model = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(), reason="brak modelu")
 
 

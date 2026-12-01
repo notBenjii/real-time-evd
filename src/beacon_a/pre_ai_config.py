@@ -10,9 +10,9 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
-BLUE, RED, AMBER = 0, 1, 2
-COLORS = (BLUE, RED, AMBER)
-COLOR_KEYS = ("blue", "red", "amber")          # indeks = stała koloru powyżej
+BLUE, RED, AMBER, WHITE = 0, 1, 2, 3            # [white-flash] WHITE = prześwietlony błysk (dzień, odległość)
+COLORS = (BLUE, RED, AMBER, WHITE)
+COLOR_KEYS = ("blue", "red", "amber", "white")  # indeks = stała koloru powyżej
 NIGHT, DUSK, DAY = "night", "dusk", "day"
 NO_PROFILE = ("", "none", "default")   # wartości beacon_a.profile / --profile = bez profilu
 
@@ -149,6 +149,26 @@ class PreAIConfig:
     red_lowsnr_snr: float
     red_core_min_ratio: float
     red_lowsnr_penalty: float
+    # motion_verify – spójność błysków w czasie i przestrzeni [motion-verify]
+    mv_min_flashes: int
+    mv_single_flash_factor: float
+    mv_min_points: int
+    mv_scale_mult: float
+    mv_coherence_floor: float
+    mv_coherence_prior: float
+    mv_history_flashes: int
+    mv_isolated_after_s: float
+    mv_first_flash_score: tuple
+    # white – białe (prześwietlone) błyski [white-flash]
+    white_enabled: bool
+    white_gate_min_px: int
+    white_v_min: int
+    white_s_max: int
+    white_delta: int
+    white_bg_alpha: float
+    white_repeat_decay: float
+    white_repeat_min: float
+    white_min_blob_area: int
     # relations – belka, wig-wag, odbicia
     pulsing_min_hz: float
     pearson_min_len: int

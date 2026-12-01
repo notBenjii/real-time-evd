@@ -34,8 +34,11 @@ class FastPixelGate:
         self._jump = np.empty((_MAP_COUNT * roi_h, roi_w), np.uint8)
         self._n = self._hold = self.last_flash_px = 0
 
-    def step(self, roi_bgr: np.ndarray) -> bool:
-        """Przetwarza klatkę pasa roboczego; True = przepuść do Etapu 2."""
+    def step(self, roi_bgr: np.ndarray, extra_flash: bool = False) -> bool:
+        """Przetwarza klatkę pasa roboczego; True = przepuść do Etapu 2.
+
+        [white-flash] `extra_flash` = błysk wykryty inną ścieżką (białe błyski z WhiteFlashMap).
+        """
         cur = self._hist[self._n % self._ring]
         self._color_excess(roi_bgr, cur)
         flash = False
@@ -43,7 +46,7 @@ class FastPixelGate:
             past = self._hist[(self._n + 1) % self._ring]       # klatka n − history_offset
             flash = self._count_jumps(cur, past) >= self.min_pixels
         self._n += 1
-        return self._apply_hold(flash)
+        return self._apply_hold(flash or extra_flash)
 
     def _color_excess(self, roi_bgr: np.ndarray, cur: np.ndarray) -> None:
         """Trzy mapy nadmiaru koloru zapisane pionowo w jednym buforze `cur`."""

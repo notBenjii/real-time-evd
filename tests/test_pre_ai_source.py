@@ -20,7 +20,7 @@ CFG = merge_overrides(load_config(), {"beacon.source": "src.interface.pre_ai_sou
 def light_track(**overrides):
     values = {f.name: 0.0 for f in fields(LightTrack)}
     values.update(track_id=7, color="blue", category="emergency_high", cx_norm=0.5, cy_norm=0.25,
-                  w_norm=0.1, h_norm=0.05, hz=3.5, spectral_purity=0.8, halo_value=204.0, track_prob=0.9,
+                  w_norm=0.1, h_norm=0.05, hz=3.5, fft_hz=3.5, spectral_purity=0.8, halo_value=204.0, track_prob=0.9,
                   age_frames=15, is_multi_flash=False, is_paired_lightbar=True, is_reflection=False,
                   lightbar_group_id=1, hits=10, missed_frames=0, crest_factor=4.2)
     values.update(overrides)
@@ -101,3 +101,9 @@ def test_end_to_end_with_part_a(tmp_path):
     assert len(rows) == 180 and 2.0 <= active[0] <= 3.0
     assert active[-1] < 5.0 + CFG["temporal"]["off_delay_s"] + 0.1
     assert summary.stats["beacon_source"].endswith("PreAIBeaconSource")
+
+
+def test_flicker_score_unknown_until_fft_ready():
+    young = track_to_candidate(light_track(spectral_purity=0.0, fft_hz=0.0), 0, 640, 360, 30.0, {})
+    ready = track_to_candidate(light_track(spectral_purity=0.0, fft_hz=3.5), 0, 640, 360, 30.0, {})
+    assert young.features.flicker_score is None and ready.features.flicker_score == 0.0

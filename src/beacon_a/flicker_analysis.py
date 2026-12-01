@@ -23,6 +23,7 @@ class Transitions:
     all: list[int]          # indeksy wszystkich przejść
     rising: list[int]       # tylko zapalenia
     duty: float             # ułamek próbek „włączonych”
+    starts_on: bool = False  # [motion-verify] seria zaczyna się w fazie zapalonej (błysk sprzed okna)
 
 
 def hysteresis(vals: list[float], lo: float, rng: float, cfg: PreAIConfig) -> Transitions:
@@ -38,7 +39,7 @@ def hysteresis(vals: list[float], lo: float, rng: float, cfg: PreAIConfig) -> Tr
             state = False
             trans.append(i)
         on += v > th_mid
-    return Transitions(trans, rising, on / len(vals))
+    return Transitions(trans, rising, on / len(vals), vals[0] >= th_mid)
 
 
 def half_period_hz(trans: list[int], fps: float) -> float:

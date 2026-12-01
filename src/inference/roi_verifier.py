@@ -5,8 +5,10 @@ dla danego tracka – w międzyczasie używamy zapamiętanego wyniku.
 Gdy kogut leży na dachu pojazdu znanego z detekcji pełnoklatkowej (FullFrameScout),
 wycinka w ogóle nie liczymy – bierzemy detekcje z pełnej klatki.
 
-`sources[track_id]` mówi, skąd był wynik w bieżącej klatce: "roi" / "full_frame" / "cache"
-(do debug JSONL).
+Modele tylko-wycinkowe (lightbar_model) liczą wtedy dalej, ale tylko one ("full_frame+roi").
+
+`sources[track_id]` mówi, skąd był wynik w bieżącej klatce: "roi" / "full_frame" /
+"full_frame+roi" / "cache" (do debug JSONL).
 """
 from __future__ import annotations
 
@@ -46,27 +48,32 @@ class RoiVerifier:
     def __call__(self, candidates: list[BeaconCandidate]) -> dict[int, list[VehicleDetection]]:
         stale = [c for c in candidates if not self._is_fresh(c.track_id)]
         self.sources = {c.track_id: "cache" for c in candidates}
-        to_roi = [c for c in stale if not self._from_full_frame(c)]
-        if to_roi:
-            start = time.perf_counter()
-            results = self.detector.detect_rois(self.frame, [c.box for c in to_roi])
-            self.inference_s += time.perf_counter() - start
-            self.inference_runs += len(to_roi)
-            for cand, dets in zip(to_roi, results):
-                self.cache[cand.track_id] = (self.frame_id, dets)
-                self.sources[cand.track_id] = "roi"
+        known = {c.track_id: dets for c in stale if (dets := self._known(c)) is not None}
+        self._run_rois([c for c in stale if c.track_id not in known], {}, None, "roi")
+        self._run_rois([c for c in stale if c.track_id in known], known,
+                       self.scout.roi_only_models if self.scout else set(), "full_frame+roi")
         result = {c.track_id: self.cache[c.track_id][1] for c in candidates}
         self.last_detections = [d for dets in result.values() for d in dets]
         return result
 
-    def _from_full_frame(self, cand: BeaconCandidate) -> bool:
-        """Kogut na dachu pojazdu znanego z pełnej klatki -> wynik bez detect_roi."""
-        known = self.scout.known_detections(cand.box, self.frame_id) if self.scout else None
-        if known is None:
-            return False
-        self.cache[cand.track_id] = (self.frame_id, known)
-        self.sources[cand.track_id] = "full_frame"
-        return True
+    def _known(self, cand: BeaconCandidate) -> list[VehicleDetection] | None:
+        """Detekcje z pełnej klatki, gdy kogut leży na dachu znanego pojazdu (inaczej None)."""
+        return self.scout.known_detections(cand.box, self.frame_id) if self.scout else None
+
+    def _run_rois(self, cands: list[BeaconCandidate], known: dict[int, list[VehicleDetection]],
+                  only: set[str] | None, source: str) -> None:
+        """Wycinki dla `cands` (`only` = tylko te modele; pusty zbiór = bez sieci) + wynik do cache."""
+        if not cands:
+            return
+        results: list[list[VehicleDetection]] = [[] for _ in cands]
+        if only is None or only:
+            start = time.perf_counter()
+            results = self.detector.detect_rois(self.frame, [c.box for c in cands], only=only)
+            self.inference_s += time.perf_counter() - start
+            self.inference_runs += len(cands)
+        for cand, dets in zip(cands, results):
+            self.cache[cand.track_id] = (self.frame_id, known.get(cand.track_id, []) + dets)
+            self.sources[cand.track_id] = source if (only is None or only) else "full_frame"
 
     def _is_fresh(self, track_id: int | None) -> bool:
         entry = self.cache.get(track_id)
