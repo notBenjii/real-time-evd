@@ -50,7 +50,11 @@ beacon_a:
                             # dla kaskady – niepewne przypadki rozstrzyga u nas YOLO); = feature_classifier.low
   min_track_prob: 0.1       # słabsze tory pomijamy (szum)
   skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
-  pre_ai: {}                # nadpisania pól PreAIConfig (src/beacon_a/pre_ai_pipeline.py), np. {roi_y1: 0.8}
+  pre_ai:                   # nadpisania pól PreAIConfig (src/beacon_a/pre_ai_pipeline.py)
+    proc_width: 960         # (domyślnie 640) daleki kogut ma 3–4 px przy 640; pomiar (scripts/eval_part_a.py):
+                            # czułość na karetce 23% -> 43% klatek, fałszywi kandydaci +3 pkt proc.
+    luma_day: 100.0         # (domyślnie 160) dzienne nagrania mają jasność pasa drogi 110–133 i były
+                            # uznawane za „zmierzch”; noc < 65 bez zmian
 
 # Parametry atrapy części A (src/interface/mock_beacon.py)
 beacon_mock:
