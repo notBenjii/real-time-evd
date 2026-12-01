@@ -73,6 +73,8 @@ beacon_a:
                             # kogut zawsze jest na pojeździe. Wymaga full_frame.interval_s > 0 i focus_rois: true
   roof_only_modes: [day, dusk]  # tylko w dzień/zmierzch – w nocy YOLO często nie widzi auta, a kaskada
                                 # pozwala na alarm z samego koguta (fallback); w nocy działają reguły kolorów
+  min_flashes: 3             # kandydat tylko po >= 3 błyskach albo ze zmierzonym rytmem (FFT) – 1–2 mrugnięcia
+                             # (niebo między drzewami, odblask, znak przy ruchu kamery) to nie kogut
   amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
   amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
   night_red_min_purity: 0.45  # w nocy czerwony tylko z wyraźnym rytmem (tylne lampy / STOP migają bez rytmu)…

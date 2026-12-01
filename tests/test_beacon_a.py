@@ -433,3 +433,14 @@ def _cand(color, x, purity=None, **extra):
 def test_color_rules(cands, mode, kept):
     src = PreAIBeaconSource(CFG)
     assert [c.features.color for c in src._color_rules(cands, mode, 1000)] == kept
+
+
+# --------------------------------------------------------------------------- min_flashes (kogut miga rytmicznie, nie 1–2 razy)
+@pytest.mark.parametrize("flashes,fft_hz,keep", [
+    (2, 0.0, False),   # dwa mrugnięcia bez rytmu (niebo między gałęziami, odblask) → odpada
+    (3, 0.0, True),    # trzy błyski → zostaje
+    (1, 2.3, True),    # zmierzony rytm FFT → zostaje
+])
+def test_min_flashes(flashes, fft_hz, keep):
+    track = dataclasses.replace(_track(0.5, 0.3), flash_count=flashes, fft_hz=fft_hz)
+    assert PreAIBeaconSource(CFG)._keep(track, 0.1) is keep
