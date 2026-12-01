@@ -35,10 +35,31 @@ def test_array_frame_is_zero_copy_and_reformats():
 
 
 def test_config_threshold_and_overrides():
-    cfg = pre_ai_config({"min_frame_prob": 0.3, "pre_ai": {"roi_y1": 0.8, "blue_hue": [100, 130]}})
+    cfg = pre_ai_config(merge_overrides(CFG, {"beacon_a.min_frame_prob": 0.3,
+                                              "beacon_a.pre_ai_overrides": {"roi_y1": 0.8, "blue_hue": [100, 130]}}))
     assert cfg.prob_threshold == 0.3 and cfg.roi_y1 == 0.8 and cfg.blue_hue == (100, 130)
     with pytest.raises(KeyError, match="nie_ma"):
-        pre_ai_config({"min_frame_prob": 0.3, "pre_ai": {"nie_ma": 1}})
+        pre_ai_config(merge_overrides(CFG, {"beacon_a.pre_ai_overrides": {"nie_ma": 1}}))
+
+
+def test_config_uses_profile_from_config():
+    cctv = pre_ai_config(merge_overrides(CFG, {"beacon_a.profile": "cctv"}))
+    assert cctv.ego_motion is False and cctv.prob_threshold == CFG["beacon_a"]["min_frame_prob"]
+
+
+def test_focus_rois_report_tracks_below_frame_threshold():
+    from src.types import Box
+    strict = merge_overrides(CFG, {"beacon_a.min_frame_prob": 0.99})     # pakiety praktycznie wyłączone
+    plain, focused = PreAIBeaconSource(strict), PreAIBeaconSource(strict)
+    for s in (plain, focused):
+        s.configure(30.0, None)
+    focused.set_focus_rois([Box(250, 120, 390, 200)])                     # dach pojazdu z syntetyku
+    n_plain = n_focus = 0
+    for i in range(150):
+        frame = draw_frame(i / 30, 2.0, 5.0)
+        n_plain += len(plain.get_candidates(frame, i, i / 30))
+        n_focus += len(focused.get_candidates(frame, i, i / 30))
+    assert n_focus > n_plain
 
 
 def test_track_to_candidate():

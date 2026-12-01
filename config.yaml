@@ -41,16 +41,8 @@ static_mask:
 # --- Skąd biorą się kandydaci (część A) --------------------------------------
 beacon:
   # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
-  # np. "src.beacon_a.flicker:FlickerBeaconSource".
+  # np. "src.interface.pre_ai_source:PreAIBeaconSource".
   source: "src.interface.pre_ai_source:PreAIBeaconSource"   # część A (Pre-AI); atrapa: src.interface.mock_beacon:MockBeaconSource
-
-# Część A – moduł Pre-AI (src/beacon_a) przez adapter src/interface/pre_ai_source.py
-beacon_a:
-  min_frame_prob: 0.3       # Pre-AI oddaje tory od tej pewności klatki (jego domyślne 0.8 to za późno
-                            # dla kaskady – niepewne przypadki rozstrzyga u nas YOLO); = feature_classifier.low
-  min_track_prob: 0.1       # słabsze tory pomijamy (szum)
-  skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
-  pre_ai: {}                # nadpisania pól PreAIConfig (src/beacon_a/pre_ai_pipeline.py), np. {roi_y1: 0.8}
 
 # Parametry atrapy części A (src/interface/mock_beacon.py)
 beacon_mock:
@@ -67,6 +59,235 @@ beacon_mock:
   score_onsets: 3           # tyle zapaleń w oknie = score 1
   focus_threshold_factor: 0.75  # w focus_rois (dach znanego pojazdu) progi min_value i
                                 # min_saturation mnożone przez to – czulej w dzień
+
+# --- Część A: Pre-AI (src/beacon_a) przez adapter src/interface/pre_ai_source.py ---------
+# Piksele w pre_ai dotyczą klatki ROBOCZEJ Pre-AI (szersze niż 854 px -> proc_width).
+beacon_a:
+  min_frame_prob: 0.3       # Pre-AI oddaje tory od tej pewności klatki (jego domyślne 0.8 to za późno
+                            # dla kaskady – niepewne przypadki rozstrzyga u nas YOLO); = feature_classifier.low
+  min_track_prob: 0.1       # słabsze tory pomijamy (szum)
+  skip_reflections: true    # odbicia (mokry asfalt, maska) nie są kandydatami
+  focus_track_prob: 0.05    # w focus_rois (dach pewnego pojazdu) tory od tej pewności, nawet gdy
+                            # pewność klatki < min_frame_prob
+  pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
+  profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
+  debug:                    # tylko run_standalone.py --save-debug
+    every_n_frames: 5       # tryb peaks: co tyle klatek zapis klatki zdarzenia
+    jpeg_quality: 90
+    queue_size: 64          # kolejka do wątku zapisu (producent czeka, gdy pełna)
+    grid_min_value: 0.005   # komórki mapy 9x16 poniżej nie są rysowane
+    grid_alpha: [0.20, 0.40]    # przezroczystość komórki: bazowa + przyrost * prob
+    font_scale_ref_width: 1920  # skala napisów względem szerokości klatki
+    min_font_scale: 0.45
+    wigwag_label_r: -0.35   # etykieta [WW] poniżej tej korelacji
+    alert_prob: 0.8         # pasek statusu na czerwono od tej pewności
+    colors:                 # BGR
+      blue: [255, 140, 0]
+      red: [40, 40, 255]
+      amber: [0, 170, 255]
+      reflection: [150, 150, 150]
+      roi: [0, 255, 0]
+      grid: [190, 190, 190]
+      band: [255, 255, 0]
+      text: [255, 255, 255]
+      label_bg: [20, 20, 20]
+  pre_ai:
+    decode:
+      max_native_width_no_scale: 854  # węższe filmy bez skalowania
+      proc_width: 640       # szersze -> skalowane do tej szerokości (proporcje zachowane)
+      interpolation: "AREA" # swscale; AREA zachowuje małe, jasne diody
+      roi_y0: 0.15          # pas analizy: odcina niebo...
+      roi_y1: 0.72          # ...i maskę własnego auta
+    gate:                   # Etap 1: skoki nadmiaru koloru vs klatka t-k
+      base_fps: 30.0        # FPS, dla którego podano history_offset_base (i domyślny FPS)
+      history_offset_base: 3
+      hold_seconds: 0.6     # podtrzymanie Etapu 2 w ciemnych przerwach stroboskopu
+      gate_jump_thr: 55     # min. wzrost nadmiaru koloru (0–255)
+      gate_v_min: 150       # piksel musi być jasny (max(B,G,R))
+      gate_min_px_abs: 6
+      gate_min_px_frac: 4.0e-5
+    lighting:               # tryb noc / zmierzch / dzień z mean_luma
+      luma_night: 65.0
+      luma_day: 95.0        # pochmurny dzień (luma ~130) = dzień, nie zmierzch
+      luma_hysteresis: 6.0
+      luma_ema_alpha: 0.15
+    hue:                    # OpenCV H: 0–180
+      blue_hue: [107, 135]  # < 107 = cyjan nieba
+      red_hue: [[0, 10], [170, 180]]
+      amber_hue: [12, 24]
+    hsv_dusk:               # wartości bazowe (zmierzch)
+      core_v_min: 245       # prześwietlony rdzeń diody
+      core_s_max: 45
+      halo_s_min: 110       # nasycona poświata
+      halo_v_min: 130
+      strong_s_min: 190     # silna plama bez rdzenia
+      strong_v_min: 200
+      min_blob_area: 4
+    hsv_night:              # noc: latarnie i reflektory się rozlewają -> ostrzej
+      night_core_v_min: 252
+      night_core_s_max: 35
+      night_halo_s_min: 140
+      night_halo_v_min: 150
+      night_strong_s_min: 215
+      night_strong_v_min: 225
+      night_min_blob_area: 6
+    hsv_day:                # dzień: małe, nasycone plamy bez białego rdzenia
+      day_strong_s_min: 160
+      day_strong_v_min: 170
+      day_min_blob_area: 2
+      day_blue_halo_s_min: 80     # niebieska poświata PRZY białym rdzeniu (LED na białym dachu w dzień)
+      day_blue_strong_s_min: 160 # NIE obniżać: plamy nieba (bez rdzenia) wracają jako FP
+      day_blue_min_blob_area: 2   # uwaga: domknięcie blob_join_px i tak daje pole >= 9 px
+    blobs:
+      core_dilate_px: 7     # promień szukania poświaty wokół rdzenia
+      blob_join_px: 3       # domknięcie fragmentów plamy
+      max_blob_area_frac: 0.02
+      min_max_blob_area_px: 64
+      max_blob_aspect: 8.0  # dłuższe = krawędzie znaków, pasy
+      max_dets_per_color: 24
+      iso_ring_min_px: 6    # pierścień do pomiaru izolacji poświaty
+      iso_ring_mult: 2.0
+    ego:                    # ruch własny kamery (cv2.phaseCorrelate)
+      ego_motion: true
+      ego_downscale: 2
+      ego_min_response: 0.05
+      ego_max_shift_frac: 0.15
+      ego_deadzone_px: 1.5  # mniejsze przesunięcie = 0 (auto przejeżdża przez statyczny kadr)
+    tracking:
+      track_window_s: 0.9   # bufor jasności toru (~27 klatek przy 30 FPS, okno FFT)
+      track_window_min_frames: 8
+      track_max_miss_s: 0.6
+      track_miss_grace_s: 0.25  # po tylu sekundach ciemności prob zaczyna wygasać
+      max_tracks: 32
+      gate_radius_min: 18.0 # bramka dopasowania [px roboczych]
+      gate_radius_size_mult: 1.5
+      gate_radius_vel_mult: 0.5
+      gate_radius_ego_mult: 0.25
+      coast_decay: 0.85     # wygaszanie prędkości w ciemnej fazie
+      track_ema_alpha: 0.3
+      velocity_ema_alpha: 0.5
+      sample_box_mult: 0.75 # okno próbkowania jasności względem rozmiaru plamy
+      sample_box_min_px: 3
+    signal:                 # Frequency & Flicker Analyzer
+      min_series_len: 4
+      signal_min_range: 0.05
+      edge_hi: 0.6          # histereza zboczy (ułamek zakresu)
+      edge_lo: 0.3
+      edge_mid: 0.45
+      fft_max_resolution_hz: 1.2  # FFT dopiero, gdy fps/n <= tyle (krótsze okno: 1.5 Hz wygląda jak 1.9 Hz)
+      fft_min_nfft: 64      # zero-padding
+      fft_peak_halfwidth_bins: 1.5
+      fft_band_hz: [2.2, 8.0]   # pasmo stroboskopu dla czystości widmowej
+      snr_max: 99.0
+      multiflash_crest: 3.5     # double/triple flash: wysoki crest factor...
+      multiflash_env_hz: [2.0, 8.5]   # ...i obwiednia paczek w tym zakresie
+      burst_gap_s: 0.12
+      burst_gap_min_frames: 2
+    frequency:              # profil częstotliwości
+      freq_steady_hz: 0.7   # poniżej: stałe światło (słońce, STOP)
+      freq_turn_band_hz: [1.2, 1.8]   # kierunkowskazy / awaryjne
+      freq_slow_score: 0.3
+      freq_turn_score: {blue: 0.7, red: 0.25, amber: 0.1}
+      freq_strobe_min_hz: 2.0
+      freq_near_strobe_score: 0.6
+      freq_strobe_max_hz: 12.0
+      freq_alias_score: 0.7
+    scoring:                # track_prob
+      purity_strobe: 0.45   # powyżej ufamy fft_hz
+      purity_floor: 0.30    # poniżej: płaskie widmo (słońce przez drzewa)
+      purity_span: 0.30
+      purity_min_factor: 0.15
+      purity_warmup_factor: 0.6
+      maturity_window_frac: 0.5
+      maturity_single_hit: 0.35
+      quality_base: 0.35
+      quality_weights: {crest: 0.35, saturation: 0.30, motion: 0.20, core: 0.15}
+      crest_norm: [1.2, 2.5]
+      saturation_norm: [110.0, 220.0]
+      motion_min_scale_px: 4.0
+      motion_size_mult: 0.5
+      motion_prior: 0.3
+      steady_duty: 0.9      # świeci prawie cały czas -> kara
+      steady_penalty: 0.3
+      iso_bg_ok: 0.12       # izolacja poświaty (niebo, dach, karoseria)
+      iso_bg_span: 0.30
+      iso_min_factor: 0.1
+      halo_v_blue: [100.0, 125.0]   # jasność poświaty: lampa świeci, lakier odbija
+      halo_v_warm: [140.0, 175.0]
+      halo_v_min_factor: 0.15
+      small_blob_px: [2.5, 5.0]     # mniejsze plamy: statystyka niepewna (kompresja)
+      small_blob_min_factor: 0.3
+      red_lowsnr_snr: 2.2         # czerwony bez rdzenia i z SNR poniżej = lakier/odblask...
+      red_core_min_ratio: 0.2     # ...(rdzeń w < 20% obserwacji)
+      red_lowsnr_penalty: 0.25    # ...mnożnik track_prob
+    relations:              # belka dachowa, wig-wag, odbicia
+      pulsing_min_hz: 0.7
+      pearson_min_len: 10
+      pair_max_dy_frac: 0.03
+      pair_max_dx_frac: 0.15
+      pair_dx_size_mult: 10.0
+      pair_vel_tol_px: 2.0
+      pair_vel_rel: 0.5
+      pair_hz_tol: 0.7      # jeden sterownik -> ta sama częstotliwość
+      pair_hz_rel: 0.25
+      pair_min_abs_corr: 0.45
+      pair_min_snr: 1.0     # para tylko, gdy choć jeden tor ma rytm (2.0 rozbija belkę karetki)
+      lightbar_bonus: 0.35
+      wigwag_r: -0.35       # korelacja poniżej = przeciwfaza
+      wigwag_span: 0.4
+      wigwag_bonus: 0.6
+      wigwag_min_base: 0.3
+      refl_min_dy_frac: 0.08  # odbicie wyraźnie niżej (lampy w zderzaku są bliżej)
+      refl_max_dx_frac: 0.04
+      refl_dx_size_mult: 2.0
+      refl_hz_tol: 0.6
+      refl_hz_rel: 0.2
+      refl_corr_min: 0.6
+      refl_max_brightness_ratio: 1.0  # odbicie ciemniejsze od źródła (V poświaty)
+    aggregation:            # frame_probability i mapa 9x16
+      dark_frame_factor: 0.75   # waga toru, gdy jego światło jest akurat zgaszone
+      grid_decay: 0.80
+      grid_neighbor_factor: 0.5
+      grid_min_prob: 0.02
+      group_top_k: 3
+      blue_red_min_prob: 0.3
+      blue_red_bonus: 0.3
+      amber_weight: 0.5     # pomarańczowy sam nie przekracza progu – tylko podbija
+      color_frame_weight: {blue: 1.0, red: 1.0, amber: 1.0}   # red<1 gubi karetkę, blue>1 wzmacnia niebo
+    output:                 # zdarzenia, pakiety, ROI dla modelu
+      prob_threshold: 0.8   # karetka 0.92 vs słońce w drzewach 0.79 (nasze nagrania)
+      event_gap_s: 1.0
+      snapshot_min_prob: 0.05
+      ai_crop_min_side_px: 640
+      roi_track_min_prob: 0.3
+      roi_cluster_frac: 0.45
+      roi_min_light_px: 2.0
+      roi_pad_x_bw: 0.25
+      roi_pad_x_s: 1.5
+      roi_pad_up_bh: 0.5
+      roi_pad_up_h: 0.01
+      roi_pad_down_bw: 1.2  # pojazd jest POD kogutem
+      roi_pad_down_s: 4.0
+      roi_pad_down_h: 0.03
+      roi_light_top_margin: 0.5
+    session:                # PreAISession
+      buffer_size: 3
+      poll_timeout_s: 0.25
+      stop_timeout_s: 5.0
+
+  profiles:                 # nakładki na pre_ai (te same grupy); wybór: beacon_a.profile albo --profile
+    cctv:                   # nieruchoma kamera uliczna, dzień / zachmurzenie: wcześniejsze wykrycie z daleka
+      ego: {ego_motion: false}          # statyczny kadr – ruch innych aut zaburzał phaseCorrelate
+      lighting: {luma_day: 100.0}       # szary asfalt zaniża średnią jasność
+      gate: {gate_jump_thr: 22, gate_v_min: 110, gate_min_px_abs: 2}    # małe, dalekie błyski
+      hue: {blue_hue: [92, 138]}        # niebieskie LED w dziennym balansie bieli wpadają w błękit
+      hsv_dusk: {halo_s_min: 75, halo_v_min: 110}
+      hsv_day: {day_strong_s_min: 100, day_strong_v_min: 145, day_min_blob_area: 1,
+                day_blue_halo_s_min: 75, day_blue_strong_s_min: 100, day_blue_min_blob_area: 1}
+      scoring: {small_blob_px: [1.0, 3.0], halo_v_blue: [80.0, 115.0]}
+      signal: {fft_max_resolution_hz: 3.0}   # FFT od 10 próbek @30 FPS (szybciej, mniej dokładnie)
+      output: {prob_threshold: 0.45}
+      # UWAGA: na nagraniach z kamery samochodowej ten profil daje masę fałszywych alarmów
 
 # --- Role klas -------------------------------------------------------------------
 # Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
