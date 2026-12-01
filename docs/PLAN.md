@@ -50,6 +50,10 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   `train_feature_classifier.py` (LogisticRegression -> OpenVINO IR, ocena wg filmu),
   wektor cech `src/fusion/feature_vector.py` – czeka na oznaczone nagrania
 
+- ✅ Preset `demo` (`--preset demo` / `EVD_PRESET=demo`): sieci na iGPU, +~27% FPS; cache
+  skompilowanych modeli (`detector.cache_dir`); dla kogutów na znanym pojeździe na wycinku liczy
+  już tylko `lightbar_model` (bez YOLO pojazdów)
+
 ## Modele (DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - ✅ Wytrenowane i w GitHub Releases (`models-2026-12-01`, `bash scripts/get_models.sh`):
   `lightbar_model` → `lightbar` (test mAP50 0,79; tylko ciasne wycinki ROI, imgsz 384),

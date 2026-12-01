@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import os
 from pathlib import Path
 from typing import Any
 
@@ -18,15 +19,33 @@ DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 log = logging.getLogger(__name__)
 
 
-def load_config(path: str | Path | None = None) -> dict[str, Any]:
-    """Wczytuje config.yaml; brak pliku = czytelny błąd."""
+PRESET_ENV = "EVD_PRESET"     # preset dla wszystkich narzędzi naraz (frontend, run_all.sh, ...)
+
+
+def load_config(path: str | Path | None = None, preset: str | None = None) -> dict[str, Any]:
+    """Wczytuje config.yaml (+ preset z sekcji `presets`); brak pliku = czytelny błąd.
+
+    Preset: argument `preset`, a gdy go brak – zmienna środowiskowa EVD_PRESET (np. EVD_PRESET=demo).
+    """
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     if not path.exists():
         raise FileNotFoundError(f"Brak pliku konfiguracji: {path}. Skopiuj config.yaml z repozytorium.")
     with path.open(encoding="utf-8") as f:
         config = yaml.safe_load(f)
+    config = apply_preset(config, preset or os.environ.get(PRESET_ENV) or None)
     validate_roles(config)
     return config
+
+
+def apply_preset(config: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """Nakłada preset (nadpisania z kropkami z `presets.<nazwa>`); nazwa zapisywana w `active_preset`."""
+    if not name:
+        return {**config, "active_preset": None}
+    presets = config.get("presets") or {}
+    if name not in presets:
+        raise KeyError(f"Nieznany preset '{name}' (config.yaml -> presets: {sorted(presets)})")
+    log.info("Preset '%s': %s", name, presets[name])
+    return {**merge_overrides(config, presets[name]), "active_preset": name}
 
 
 def merge_overrides(config: dict[str, Any], overrides: dict[str, Any] | None) -> dict[str, Any]:
