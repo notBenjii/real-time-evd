@@ -90,7 +90,7 @@ def main() -> None:
         print_info(rf, sources)
         return
     names = [args.source] if args.source else [n for n, c in sources.items()
-                                               if not c.get("exclude") and not c.get("raw_from")]
+                                               if not c.get("exclude") and not c.get("raw_from") and not c.get("local")]
     for name in names:
         download_source(rf, name, sources[name])
     from scripts.check_labels import check_sources   # raport: zdjęcia i ramki per źródło i klasa

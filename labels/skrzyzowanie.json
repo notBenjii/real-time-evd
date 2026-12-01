@@ -1,0 +1,11 @@
+{
+  "video": "skrzyzowanie.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 15.333,
+      "end_s": 27.0,
+      "first_flash_s": null
+    }
+  ]
+}

@@ -16,6 +16,9 @@
 #   exclude: true       -> całe źródło pominięte (z komentarzem dlaczego)
 #   raw_from: <źródło>  -> te same pobrane dane co inne źródło (inne mapowanie, bez drugiego pobierania)
 #   use_subsets: [...]  -> tylko te podzbiory Roboflow (train/valid/test)
+#   local: true         -> nasze dane (bez Roboflow), np. klatki z filmów: scripts/extract_frames.py
+#   negatives: true     -> źródło celowo bez ramek (tło) – check_labels nie ostrzega
+#   oversample: N       -> nadpisuje merge.oversample dla tego źródła
 # Klasa nieopisana = BŁĄD (python -m src.data.remap).
 #
 # REGUŁA ETYKIET:
@@ -119,5 +122,26 @@ sources:
     drop: []
     needs_audit: true
 
-# Negatywy (15–20%, puste etykiety, dużo nocnych, ZERO kogutów): klatki zwykłego ruchu
-# i trudne negatywy dashcam (LED-y, migające sygnalizatory, OSD) – src/data/negatives.py.
+  # --- Negatywy: klatki z NASZYCH oznaczonych filmów bez koguta (scripts/extract_frames.py) ---
+  # Cel: 15–20% zbioru (dużo nocnych, trudne: LED-y, migające sygnalizatory, zaparkowane czerwone auta).
+  video_negatives_vehicle:
+    local: true
+    raw_from: video_negatives
+    domain: dashcam
+    model: vehicle
+    split: train
+    negatives: true
+    oversample: 1                         # negatywów nie powtarzamy (proporcja 15–20%)
+    map: {}
+    drop: []
+
+  video_negatives_lightbar:
+    local: true
+    raw_from: video_negatives
+    domain: dashcam
+    model: lightbar
+    split: train
+    negatives: true
+    oversample: 1
+    map: {}
+    drop: []
