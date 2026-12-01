@@ -377,7 +377,8 @@ detector:
       num_model_classes: 1
       names: {0: lightbar}
       device: "CPU"
-      conf_threshold: 0.3
+      conf_threshold: 0.2   # 0.3 -> 0.2 (2026-12-01): z wymogiem auta czas do alarmu 7.2 s -> 0.77 s,
+                            # fałszywe alarmy 14% klatek negatywów (0.15: 15.6%, ten sam czas)
       nms_iou_threshold: 0.45
       imgsz_full: null
       imgsz_roi: 384        # taki sam jak przy treningu na wycinkach (train.lightbar.imgsz)
