@@ -133,6 +133,19 @@ miniatury i poprawić `label` + `label_source: manual`; 0 = pewna). Regresja log
 tylko przy treningu) zapisana jako model OpenVINO; włączenie: `feature_classifier.mode: model`.
 Ocena przy treningu: podział według filmu (żaden film naraz w treningu i teście).
 
+## Preset na prezentację (laptop Intel)
+
+```bash
+python -m src.pipeline.run_video videos/film.mp4 --preset demo      # sieci na iGPU, CPU dla części A
+EVD_PRESET=demo bash scripts/check_quality.sh                       # to samo dla skryptów i frontendu
+EVD_PRESET=demo streamlit run app/streamlit_app.py
+```
+
+Presety to nazwane zestawy nadpisań w `config.yaml -> presets` (nie mylić z `beacon_a.profile` części A).
+`demo`: pełna klatka (`device_full`) i model kogutów na `GPU`. Skompilowane modele trafiają do
+`detector.cache_dir` (`models/.ov_cache`), więc kolejne uruchomienia startują szybciej.
+Użyty preset jest zapisywany w `stats.json -> preset`.
+
 ## Architektura (kaskada)
 
 ```

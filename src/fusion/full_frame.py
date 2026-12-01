@@ -5,8 +5,9 @@ Po co (pkt 6 specyfikacji): w dzień i przy dalekich pojazdach kogut ma niski ko
 pełnoklatkowa znajduje pojazdy i:
 1. przekazuje GÓRNE części ich ramek do BeaconSource jako `focus_rois` – tam część A może
    użyć czulszych progów (atrapa to robi; implementacja może to zignorować),
-2. pozwala pominąć YOLO na wycinku (detect_roi), gdy kandydat leży na dachu pojazdu już
-   znanego z pełnej klatki – mniej wywołań sieci, wyższy FPS.
+2. pozwala pominąć YOLO POJAZDÓW na wycinku, gdy kandydat leży na dachu pojazdu już znanego
+   z pełnej klatki – mniej wywołań sieci, wyższy FPS. Modele działające TYLKO na wycinkach
+   (np. lightbar_model) liczą dalej – weryfikacja koguta zostaje.
 
 Koszt: jedna inferencja co interval_s (np. 0.25 s), niezależnie od liczby kandydatów.
 Z `async_inference: true` żądanie wysłane w klatce N odbieramy w pierwszej klatce, w której wynik
@@ -35,8 +36,9 @@ class FullFrameScout:
         self.detector, self.roles = detector, roles
         models = enabled_models(config).values()
         self.enabled = self.params["interval_s"] > 0 and any(m.get("imgsz_full") for m in models)
-        # Modele działające TYLKO na wycinkach (np. lightbar_model) potrzebują detect_roi zawsze.
-        self.roi_only_models = any(m.get("imgsz_roi") and not m.get("imgsz_full") for m in models)
+        # Modele działające TYLKO na wycinkach (np. lightbar_model) liczą wycinek zawsze.
+        self.roi_only_models = {name for name, m in enabled_models(config).items()
+                                if m.get("imgsz_roi") and not m.get("imgsz_full")}
         self.interval = seconds_to_frames(self.params["interval_s"], fps) if self.enabled else 0
         self.max_age = seconds_to_frames(self.params["max_age_s"], fps)
         self.async_inference = self.params["async_inference"]
@@ -94,8 +96,8 @@ class FullFrameScout:
                 for v in self.vehicles(frame_id)]
 
     def known_detections(self, beacon: Box, frame_id: int) -> list[VehicleDetection] | None:
-        """Detekcje z pełnej klatki, jeśli kogut leży na dachu znanego pojazdu; None = trzeba detect_roi."""
-        if not self.params["skip_roi_for_known"] or self.roi_only_models:
+        """Detekcje z pełnej klatki, jeśli kogut leży na dachu znanego pojazdu; None = pełne detect_roi."""
+        if not self.params["skip_roi_for_known"]:
             return None
         if any(in_vehicle_top(beacon, v.box, self.match_params) for v in self.vehicles(frame_id)):
             self.roi_skipped += 1
