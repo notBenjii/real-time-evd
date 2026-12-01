@@ -35,6 +35,7 @@ from src.fusion.cascade import CascadeContext, Funnel, run_cascade
 from src.fusion.feature_classifier import FeatureClassifier, thresholds_from_config
 from src.fusion.box_smoother import VehicleSmoother
 from src.fusion.full_frame import FullFrameScout
+from src.fusion.vlm_verifier import VlmVerifier
 from src.fusion.match import ClassRoles
 from src.fusion.temporal import TemporalFilter, group_into_vehicles
 from src.inference.roi_verifier import RoiVerifier
@@ -79,6 +80,7 @@ class EmergencyVerifier:
         self.full_frame_fresh = False
         self.temporal = TemporalFilter(config["temporal"], fps)
         self.smoother = VehicleSmoother(config["temporal"]["box_smoothing"], fps)
+        self.vlm = VlmVerifier(config["vlm_verifier"])        # wyłączony = przepuszcza wszystko
         self.thresholds = thresholds_from_config(config["feature_classifier"])
         self.classifier = FeatureClassifier(config["feature_classifier"], fps,
                                             config["video"]["low_fps_threshold"])
@@ -111,7 +113,7 @@ class EmergencyVerifier:
             self.verifier.forget(self.tracker.update([], frame_id))
         else:
             decisions = self._run_cascade(frame, frame_id, candidates)
-        return self._finish(frame_id, timestamp_s, decisions)
+        return self._finish(frame, frame_id, timestamp_s, decisions)
 
     def focus_rois(self) -> list[Box]:
         """Górne części pojazdów z ostatniej detekcji pełnoklatkowej (dla BeaconSource / części A)."""
@@ -131,18 +133,21 @@ class EmergencyVerifier:
             ctx = CascadeContext(self.classifier, self.roles, self.config, frame.shape[1], frame.shape[0])
             return run_cascade(candidates, self.thresholds, self.verifier, ctx, self.funnel)
 
-    def _finish(self, frame_id: int, timestamp_s: float, decisions: list) -> FrameResult:
+    def _finish(self, frame: np.ndarray, frame_id: int, timestamp_s: float, decisions: list) -> FrameResult:
         with self.timer.stage("4_wygladzanie"):
             active = self.temporal.update(decisions, frame_id)
             vehicles = group_into_vehicles(active, self.config["temporal"]["group_iou"])
             fresh = self.scout.vehicles(frame_id) if self.full_frame_fresh else None
             vehicles = self.smoother.update(vehicles, frame_id, fresh)
+        with self.timer.stage("4b_weryfikator_vlm"):      # tylko kolejka – model liczy w osobnym wątku
+            vehicles, retracted = self.vlm.update(frame, timestamp_s, vehicles)
         detections = self.verifier.last_detections if decisions else []
         result = FrameResult(frame_id, timestamp_s, vehicles, scale=self.scale,
                              debug={"decisions": decisions, "detections": detections,
                                     "static_mask": self.static_mask,
-                                    "full_frame_ran": self.full_frame_fresh})
+                                    "full_frame_ran": self.full_frame_fresh, "vlm_retracted": retracted})
         self.funnel.add("6_klatki_z_alarmem", int(result.emergency_active))
+        self.funnel.add("7_klatki_alarm_wycofany_przez_VLM", int(bool(retracted) and not vehicles))
         return result
 
     def stats(self) -> dict[str, Any]:
@@ -156,6 +161,7 @@ class EmergencyVerifier:
                 "yolo_roi_skipped_known_vehicle": self.scout.roi_skipped,
                 "warnings": self.warnings,
                 "osd_boxes": [b.to_list() for b in self.static_mask.osd_boxes],
+                "vlm_verifier": self.vlm.stats(),
                 "funnel": dict(sorted(self.funnel.counts.items()))}
 
 
