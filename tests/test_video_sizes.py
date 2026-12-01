@@ -11,11 +11,12 @@ import cv2
 import pytest
 
 from scripts.make_synthetic_video import draw_frame, make_synthetic_video
-from src.config import load_config, resolve_path
+from src.config import load_config, merge_overrides, resolve_path
 from src.pipeline.run_video import process_video
 from src.pipeline.video_io import VideoReader, VideoWriter, work_size
 
-CFG = load_config()
+# Syntetyczny „pojazd” jest niewidoczny dla YOLO -> fallback dopuszczony w każdym trybie oświetlenia.
+CFG = merge_overrides(load_config(), {"cascade.fallback_box.only_in_light_modes": ["night", "dusk", "day"]})
 needs_model = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(), reason="brak modelu")
 
 

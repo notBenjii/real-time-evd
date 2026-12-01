@@ -11,7 +11,10 @@ from src.config import load_config, merge_overrides, resolve_path
 from src.interface.beacon_source import create_beacon_source
 from src.interface.pre_ai_source import PreAIBeaconSource, _ArrayFrame, pre_ai_config, track_to_candidate
 
-CFG = merge_overrides(load_config(), {"beacon.source": "src.interface.pre_ai_source:PreAIBeaconSource"})
+# Na filmie syntetycznym „pojazd” to szary prostokąt (YOLO go nie widzi) – alarm możliwy tylko
+# z fallbackiem, więc dopuszczamy go w każdym trybie oświetlenia (testujemy integrację, nie politykę).
+CFG = merge_overrides(load_config(), {"beacon.source": "src.interface.pre_ai_source:PreAIBeaconSource",
+                                      "cascade.fallback_box.only_in_light_modes": ["night", "dusk", "day"]})
 
 
 def light_track(**overrides):

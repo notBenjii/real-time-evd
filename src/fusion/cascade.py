@@ -97,9 +97,10 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
     if zone == Zone.YES and vetoed:
         return Decision(cand, zone, score, alarm=False, reason="YES: weto detektora")
 
-    # --- Fallback: brak ramki pojazdu (noc, zasłonięty) -> szacujemy ją z koguta. ---
-    if vehicle is None and not cfg["cascade"]["fallback_box"]["enabled"]:
-        return Decision(cand, zone, score, alarm=False, reason="brak pojazdu, fallback wyłączony")
+    # --- Fallback: brak ramki pojazdu (noc, zasłonięty) -> szacujemy ją z koguta.
+    #     Tylko w trybach oświetlenia z configu (domyślnie noc): w dzień pojazd powinien być widoczny. ---
+    if vehicle is None and not fallback_allowed(cand, cfg["cascade"]["fallback_box"]):
+        return Decision(cand, zone, score, alarm=False, reason="brak pojazdu (fallback niedozwolony)")
     vehicle_box = vehicle.box if vehicle else estimate_vehicle_box(
         cand.box, cfg["cascade"]["fallback_box"], ctx.frame_w, ctx.frame_h)
 
@@ -109,6 +110,16 @@ def decide(cand: BeaconCandidate, score: float, zone: Zone,
                     vehicle_box=vehicle_box, vehicle_detected=vehicle is not None,
                     lightbar_box=lightbar.box if lightbar else cand.box,
                     confidence=compute_confidence(parts, cfg["confidence"]))
+
+
+def fallback_allowed(cand: BeaconCandidate, params: dict[str, Any]) -> bool:
+    """Czy wolno oszacować ramkę pojazdu z koguta? Zależy od trybu oświetlenia z części A."""
+    if not params["enabled"]:
+        return False
+    light_mode = cand.features.get("light_mode")          # „night” / „dusk” / „day” (Pre-AI)
+    if light_mode is None:
+        return params["allow_unknown_light_mode"]
+    return light_mode in params["only_in_light_modes"]
 
 
 def needs_verification(zone: Zone, cfg: dict[str, Any]) -> bool:
