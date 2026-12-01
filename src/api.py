@@ -227,7 +227,7 @@ class OutputWriter:
             with self.timer.stage("5b_rysowanie"):
                 annotated = self._annotate(frame, result)
         if self.config["output"]["write_video"]:
-            with self.timer.stage("5c_kodowanie_wideo"):
+            with self.timer.stage("5c_kodowanie_wideo"):     # tylko oddanie do wątku kodera (czeka, gdy kolejka pełna)
                 self._video(frame).write(annotated)
         self.current_fps = self.fps_meter.tick()
         self.frames += 1
@@ -267,7 +267,9 @@ class OutputWriter:
     def _build_stats(self, extra: dict[str, Any], wall_time_s: float | None) -> dict[str, Any]:
         stage_ms = {**extra.get("stage_ms_per_frame", {}), **self.timer.summary_ms(self.frames)}
         fps = self.frames / wall_time_s if wall_time_s else self.fps_meter.average()
+        encode_ms = round(1000 * self.video.encode_s / max(self.frames, 1), 3) if self.video else None
         return {"video": str(self.video_path), "video_fps": self.fps, "frames": self.frames,
                 "video_codec": self.video.codec if self.video else None,
+                "video_encode_thread_ms_per_frame": encode_ms,   # praca wątku kodera (poza pętlą)
                 "wall_time_s": round(wall_time_s, 3) if wall_time_s else None,
                 "fps_pipeline": round(fps, 2), **extra, "stage_ms_per_frame": dict(sorted(stage_ms.items()))}

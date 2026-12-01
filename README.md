@@ -99,6 +99,40 @@ FPS całego pipeline'u (w wierszach zbiorczych – najgorszy). `evaluation.bound
 pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
 (`scripts/make_synthetic_video.py`) od razu zapisuje swoje etykiety.
 
+## Ściąga: skrypty do codziennej pracy
+
+| co | polecenie |
+|---|---|
+| modele z GitHub Releases | `bash scripts/get_models.sh` (`--reports` = też wykresy treningów) |
+| nowe filmy z linków | wpisz w `videos/links.txt` → `python scripts/fetch_videos.py` |
+| oznaczanie po kolei | `python scripts/label_queue.py` (klawisze: spacja, `+`/`-` tempo, `m` podejrzane, `s`/`e` przedział, `n`/`h` cały film bez koguta, `q`) |
+| wszystkie filmy + KPI + arkusze alarmów | `bash scripts/check_quality.sh` (`--variant A/B/C`, `--only a,b`, `--max-frames N`) |
+| tylko przebieg (z wideo i wyjaśnieniami) | `bash scripts/run_all.sh` |
+| co system uważa za kogut (na nagraniu) | `python -m src.pipeline.run_video videos/film.mp4 --mode live --explain` |
+| sama część A | `python scripts/eval_part_a.py videos/a.mp4 videos/b.mp4 [--profile cctv]` |
+| negatywy z filmów bez koguta | `python scripts/extract_frames.py` |
+| ponowny trening + eksport | `bash scripts/retrain.sh vehicle` (albo `lightbar`; `--trial` = próbnie) |
+| liczby na slajdy | `python scripts/presentation_stats.py` → `outputs/presentation/stats_*.md` |
+
+Warianty: **A** = obecny config, **B** = + model kogutów wymagany (mniej fałszywych alarmów),
+**C** = B + `on_delay_s: 0.5` (jeszcze mniej fałszywych, późniejszy alarm). Stan prac: `docs/PLAN.md`.
+
+## Strojenie progów i klasyfikator cech (na oznaczonych nagraniach)
+
+```bash
+python scripts/tune_thresholds.py                     # siatka z config.yaml -> tuning.grid; wynik: best.yaml
+bash scripts/run_all.sh --no-video                    # przebiegi z debug.jsonl
+python scripts/collect_features.py outputs/all_<czas>/* --thumbs   # cechy kandydatów -> data/features/*.csv
+python scripts/train_feature_classifier.py data/features/features_*.csv   # -> models/feature_classifier/
+```
+
+`tune_thresholds.py`: każda kombinacja z `tuning.grid` = przebieg na każdym oznaczonym filmie; wybór
+= najwyższe F1 przy ograniczeniach `tuning.max_*` (fałszywe alarmy, TTAL, przegapione przedziały).
+Klasyfikator cech: etykiety wstępne z `labels/` (1 = w przedziale migania – słaba, warto przejrzeć
+miniatury i poprawić `label` + `label_source: manual`; 0 = pewna). Regresja logistyczna (sklearn
+tylko przy treningu) zapisana jako model OpenVINO; włączenie: `feature_classifier.mode: model`.
+Ocena przy treningu: podział według filmu (żaden film naraz w treningu i teście).
+
 ## Architektura (kaskada)
 
 ```

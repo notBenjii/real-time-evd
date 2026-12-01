@@ -1,0 +1,73 @@
+# Benchmarki (stan: 2026-12-01)
+
+Sprzęt pomiarowy: **Intel Core Ultra 7 155H** (Meteor Lake, ta sama rodzina co laptop demo –
+Core Ultra 7 165U), iGPU **Intel Arc**, Windows 11, zasilanie sieciowe, plan „zrównoważony”,
+OpenVINO 2026.5. Model: **tymczasowy YOLO11n z COCO** (powtórzyć po podmianie na nasz model).
+NPU („Intel AI Boost”) jest w systemie, ale sterownik 32.0.100.2820 (08.2024) jest za stary dla
+OpenVINO 2026.5 – NPU niewidoczne, nie mierzone. Szum pomiarów: ok. ±10%.
+
+Odtworzenie:
+```bash
+python scripts/quantize_int8.py models/yolo11n_coco_openvino/yolo11n.xml   # INT8 (NNCF, kalibracja na videos/)
+python scripts/benchmark_devices.py --devices CPU GPU.0 --iterations 300   # sama sieć
+python scripts/benchmark_pipeline.py videos/synthetic_1080p.mp4 --gpu GPU.0 --repeats 5 [--no-video]
+```
+
+## 1. Sama sieć (`benchmark_devices.py`, inferencja synchroniczna, LATENCY)
+
+| wejście | CPU FP16 | CPU INT8 | iGPU FP16 | iGPU INT8 |
+|---|---|---|---|---|
+| 640 (pełna klatka) | ~55 FPS (18 ms) | ~61 FPS (16 ms) | 191 FPS (5.2 ms) | 207 FPS (4.8 ms) |
+| 320 (wycinek ROI) | ~120 FPS (8 ms) | ~235 FPS (4.3 ms) | 436 FPS (2.3 ms) | 511 FPS (2.0 ms) |
+
+- iGPU jest 3–4x szybsze od CPU dla pełnej klatki.
+- INT8 na CPU: ~+15% dla 640, ~+90% dla 320; na iGPU ~+10–15%.
+- **Dokładność INT8 nie jest jeszcze zweryfikowana**: kalibracja była na samym syntetycznym
+  filmie; na `bus.jpg` te same obiekty, ale pewności niższe (autobus 0.94 -> 0.86, osoby
+  0.83–0.90 -> 0.63–0.74). Skalibrować ponownie na prawdziwych nagraniach i sprawdzić F1
+  (`scripts/eval_video.py`) przed użyciem INT8 na demo.
+
+## 2. Cały pipeline (`benchmark_pipeline.py`, Pre-AI, 1080p, 540 klatek)
+
+FPS = od dekodowania do zapisu klatki (definicja z regulaminu); mediana z 5 (bez wideo)
+albo 3 (z wideo) przebiegów. Film: `synthetic.mp4` przeskalowany do 1920x1080.
+
+| wariant | bez zapisu wideo | z zapisem wideo (h264_qsv) |
+|---|---|---|
+| bez ścieżki „pojazd najpierw” | 213 | 62 |
+| CPU, pełna klatka synchronicznie | 141 | 52 |
+| CPU, pełna klatka async | 171 | 36* |
+| CPU, INT8 | 192 | 51 |
+| pełna klatka na iGPU (`device_full`) | 201 | 48 |
+| **pełna klatka na iGPU + INT8** | **214** | 42* |
+| wszystko na iGPU | 211 | 48 |
+
+\* duży rozrzut między przebiegami (np. `cpu` z wideo: 30–40 FPS).
+
+## 3. Zapis wideo w osobnym wątku (A/B na tym samym `main`, z wideo, mediana z 5)
+
+Od tej zmiany `VideoWriter` tylko wkłada klatkę do kolejki (`output.video_queue_size`),
+konwersję kolorów i kodowanie (`h264_qsv`) robi wątek w tle. Pre-AI w wersji z PR #9.
+
+| wariant | zapis synchroniczny | wątek zapisu | zmiana |
+|---|---|---|---|
+| bez ścieżki „pojazd najpierw” | 43.8 | 46.0 | +5% |
+| pełna klatka na CPU (async) | 41.3 | 65.8 | **+59%** |
+| pełna klatka na iGPU | 45.6 | 70.4 | **+54%** |
+
+Czekanie pętli na zapis: 9–10.5 -> 0.9–1.2 ms/klatkę. Wątek kodera dzieli jednak rdzenie z resztą:
+czas części A rośnie z ~4.4 do ~8 ms, dekodowania z ~0.13 do ~2.6 ms (konwersja BGR -> NV12
+kosztuje ~3.8 ms/klatkę 1080p na CPU; konwersja przez OpenCV była tylko ~0.5 ms szybsza i dawała
+inne kolory – odrzucona). Czas pracy wątku kodera: `stats.json -> video_encode_thread_ms_per_frame`.
+
+## Wnioski
+
+1. **Konfiguracja na demo:** `detector.models.vehicle_model.device_full: GPU` (+ INT8 po
+   weryfikacji dokładności). Ścieżka „pojazd najpierw” na iGPU kosztuje wtedy praktycznie 0 FPS
+   (214 wobec 213 bez niej), a na CPU ~20–35%.
+2. **Wąskim gardłem był zapis wideo**, nie sieć (9–14 ms/klatkę w głównej pętli). Po przeniesieniu
+   kodowania do osobnego wątku (sekcja 3): +54–59% FPS z wideo. Dalsze rezerwy: konwersja
+   kolorów na GPU (np. VA-API/QSV z wejściem BGRx) – dopiero na laptopie demo.
+3. Na CPU wszystko (część A, sieć async, koder) walczy o te same rdzenie – stąd rozrzut wyników;
+   odciążenie CPU (iGPU dla sieci, sprzętowy koder w osobnym wątku) stabilizuje FPS.
+4. Do powtórzenia po podmianie modelu i na laptopie demo (Ubuntu, VA-API, NPU).

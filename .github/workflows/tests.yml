@@ -1,0 +1,57 @@
+# CI: testy i smoke test na każdym pull requeście i pushu do main.
+# Model: tymczasowy YOLO11n z COCO eksportowany do OpenVINO (cache – eksport tylko przy zmianie
+# src/train/export.py). Runner GitHuba ma tylko CPU (bez iGPU/NPU) – urządzenia Intela
+# sprawdzamy lokalnie: bash scripts/offline_smoke_test.sh.
+name: testy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:                       # nowy push do tego samego PR przerywa poprzedni przebieg
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # jak na laptopie demo (scripts/setup_laptop.sh)
+          cache: pip
+          cache-dependency-path: requirements-runtime.txt
+
+      - name: Biblioteki systemowe (OpenCV z GUI potrzebuje libGL)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+
+      - name: Zależności runtime (+ imagehash i scikit-learn do testów narzędzi danych / treningu)
+        run: pip install -r requirements-runtime.txt imagehash scikit-learn
+
+      - name: Cache modelu COCO (OpenVINO)
+        id: model-cache
+        uses: actions/cache@v4
+        with:
+          path: models/yolo11n_coco_openvino
+          key: coco-openvino-${{ hashFiles('src/train/export.py') }}
+
+      - name: Eksport YOLO11n (COCO) do OpenVINO
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install ultralytics
+          python -m src.train.export --weights yolo11n.pt
+
+      - name: pytest
+        run: python -m pytest -q
+
+      - name: Smoke test (CLI na nocnym filmie syntetycznym, musi być alarm)
+        run: bash scripts/offline_smoke_test.sh

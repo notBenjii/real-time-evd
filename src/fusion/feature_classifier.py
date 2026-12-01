@@ -1,15 +1,21 @@
 """Klasyfikator cech kandydata: score -> strefa NO / UNSURE / YES.
 
 Tryb "rules": score z części A mnożony przez czynniki reguł z config.yaml.
-Tryb "model": mały model (LogisticRegression -> ONNX -> OpenVINO), dodawany w etapie 13.
+Tryb "model": regresja logistyczna wytrenowana na cechach kandydatów z oznaczonych nagrań
+(scripts/collect_features.py -> scripts/train_feature_classifier.py), uruchamiana przez
+OpenVINO (bez sklearn w runtime); score = p(kogut). Wektor cech: src/fusion/feature_vector.py.
+Progi low/high i filtr LED/PWM działają w obu trybach.
 """
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from src.config import resolve_path
+from src.fusion.feature_vector import FEATURE_NAMES, area_frac, feature_vector
 from src.types import BeaconCandidate, Box
 
 log = logging.getLogger(__name__)
@@ -77,9 +83,9 @@ class FeatureClassifier:
         self.low_fps = fps is not None and fps < low_fps_threshold
         self.regularity_weight = params.get("low_fps_regularity_weight", 0.0)
         self.led = params.get("led_filter") or {"enabled": False}
-        if self.mode != "rules":
-            raise NotImplementedError("feature_classifier.mode='model' będzie dodany później; "
-                                      "na razie ustaw mode: rules")
+        if self.mode not in ("rules", "model"):
+            raise ValueError(f"feature_classifier.mode='{self.mode}' – dozwolone: rules / model")
+        self.model = LearnedModel(params["model_xml"], params.get("model_device", "CPU"))             if self.mode == "model" else None
 
     def usable_frequency(self, frequency_hz: float | None) -> float | None:
         """Częstotliwość, której można ufać przy danym FPS; inaczej None."""
@@ -103,11 +109,15 @@ class FeatureClassifier:
 
     def fired_rules(self, cand: BeaconCandidate, frame_h: int) -> list[str]:
         """Nazwy reguł, które zadziałały dla kandydata (do debug JSONL – wytłumaczalność)."""
+        if self.model is not None:
+            return ["model"]
         frequency = self.usable_frequency(cand.features.frequency_hz)
         return [rule.get("name", "?") for rule in self.rules if rule_applies(rule, cand, frame_h, frequency)]
 
     def score(self, cand: BeaconCandidate, frame_h: int) -> float:
-        """Score części A skorygowany regułami, przycięty do 0–1."""
+        """Tryb rules: score części A skorygowany regułami; tryb model: p(kogut). Zawsze 0–1."""
+        if self.model is not None:
+            return self.model.probability(cand, frame_h)
         score = float(cand.score)
         frequency = self.usable_frequency(cand.features.frequency_hz)
         for rule in self.rules:
@@ -118,6 +128,33 @@ class FeatureClassifier:
             w = self.regularity_weight
             score *= (1.0 - w) + w * regularity
         return min(1.0, max(0.0, score))
+
+
+class LearnedModel:
+    """Wytrenowany klasyfikator cech (OpenVINO IR) – p(kogut) dla jednego kandydata."""
+
+    def __init__(self, model_xml: str, device: str) -> None:
+        import openvino as ov   # tylko w trybie model
+
+        path = resolve_path(model_xml)
+        if not path.exists():
+            raise FileNotFoundError(f"Brak modelu klasyfikatora cech {path}: wytrenuj go "
+                                    f"(scripts/train_feature_classifier.py) albo ustaw feature_classifier.mode: rules")
+        meta_path = path.with_suffix(".json")
+        names = json.loads(meta_path.read_text(encoding="utf-8"))["feature_names"] if meta_path.exists() else None
+        if names is not None and names != FEATURE_NAMES:
+            raise ValueError(f"{path}: model trenowano na innych cechach niż obecne (src/fusion/feature_vector.py)"
+                             f" – wytrenuj go ponownie")
+        # f32 wprost: na procesorach z bf16 (np. Xeon) OpenVINO domyślnie liczy w bf16, co przy
+        # regresji logistycznej z dużymi wagami zmienia p(kogut). Model jest malutki – f32 nic nie kosztuje.
+        self.request = ov.Core().compile_model(path, device, {"INFERENCE_PRECISION_HINT": "f32"})             .create_infer_request()
+        log.info("Klasyfikator cech: %s na %s", path, device)
+
+    def probability(self, cand: BeaconCandidate, frame_h: int) -> float:
+        features = {**cand.features.to_dict(), "score_a": cand.score}
+        area = area_frac(cand.features.blob_area, cand.box.area, frame_h)
+        vector = feature_vector(features, cand.box.center[1] / frame_h, area)
+        return float(self.request.infer({0: vector[None]})[0][0, 0])
 
 
 def thresholds_from_config(params: dict[str, Any], audio_cfg: dict[str, Any] | None = None,
