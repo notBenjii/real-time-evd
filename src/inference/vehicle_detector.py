@@ -1,13 +1,15 @@
-"""Detektor YOLO uruchamiany przez OpenVINO Runtime (CPU / GPU / NPU).
+"""Detektory YOLO uruchamiane przez OpenVINO Runtime (CPU / GPU / NPU) – kilka NIEZALEŻNYCH modeli.
 
-- detect(frame)               – pełna klatka (imgsz_full),
-- detect_roi(frame, beacon)   – wycinek wokół koguta, rozszerzony głównie w dół (imgsz_roi);
-                                mały wycinek jest POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka),
-- detect_rois(frame, beacons) – wiele wycinków naraz, asynchronicznie (AsyncInferQueue).
+Domyślnie dwa modele jednoklasowe (config.yaml -> detector.models):
+- vehicle_model  – pojazd z kogutem (pełna klatka i wycinki),
+- lightbar_model – sam kogut (TYLKO ciasne wycinki wokół migającej plamy).
+Każdy ma własny plik, urządzenie, progi, rozmiar wejścia i parametry wycinka.
 
-Może działać na JEDNYM albo KILKU modelach naraz (wariant zapasowy: pojazdy z COCO
-+ nasz model koguta) – wyniki są łączone, a role klas decydują o reszcie.
-Kod nie zna numerów klas: nazwy z config.yaml (classes.names / detector.extra_models[].names).
+- detect(frame)               – modele z imgsz_full na pełnej klatce,
+- detect_rois(frame, beacons) – modele z imgsz_roi na wycinkach wokół kogutów; wszystkie
+                                żądania wszystkich modeli startują razem (asynchronicznie).
+Mały wycinek jest POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka).
+Kod nie zna numerów klas: nazwy z configu (detector.models.*.names).
 
 Normalizacja (BGR->RGB, /255) jest wbudowana w model (PrePostProcessor); kształty wejść stałe (NPU).
 
@@ -17,36 +19,28 @@ from __future__ import annotations
 
 import logging
 import sys
-from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import openvino as ov
 from openvino.preprocess import ColorFormat, PrePostProcessor
 
-from src.config import resolve_path
+from src.config import enabled_models, resolve_path
 from src.inference.yolo_postprocess import Letterbox, decode_yolo, letterbox
 from src.types import Box, VehicleDetection
 
 log = logging.getLogger(__name__)
 
 
-@dataclass
-class ModelSpec:
-    """Jeden model: plik, liczba klas i nazwy UŻYWANYCH klas (id spoza `names` są ignorowane)."""
-
-    model_xml: str
-    num_model_classes: int
-    names: dict[int, str]
-
-
-def model_specs(detector_cfg: dict[str, Any], classes_cfg: dict[str, Any]) -> list[ModelSpec]:
-    """Model główny (classes.names) + opcjonalne detector.extra_models."""
-    main = ModelSpec(detector_cfg["model_xml"], classes_cfg["num_model_classes"],
-                     {int(k): v for k, v in classes_cfg["names"].items()})
-    extra = [ModelSpec(m["model_xml"], m["num_model_classes"], {int(k): v for k, v in m["names"].items()})
-             for m in detector_cfg.get("extra_models") or []]
-    return [main, *extra]
+def existing_model_path(xml_path: str) -> Path:
+    """Ścieżka do modelu albo czytelny błąd z instrukcją (żadnych pobrań w runtime)."""
+    path = resolve_path(xml_path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Brak modelu {path}. Na Macu: python -m src.train.export (albo skopiuj katalog models/ "
+            f"na laptop). Ścieżka i włączenie modelu: config.yaml -> detector.models")
+    return path
 
 
 def build_model(core: ov.Core, xml_path: str, imgsz: int) -> ov.Model:
@@ -61,42 +55,36 @@ def build_model(core: ov.Core, xml_path: str, imgsz: int) -> ov.Model:
     return ppp.build()
 
 
-def existing_model_path(xml_path: str):
-    """Ścieżka do modelu albo czytelny błąd z instrukcją (żadnych pobrań w runtime)."""
-    path = resolve_path(xml_path)
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Brak modelu {path}. Na Macu uruchom: python -m src.train.export "
-            f"(albo skopiuj katalog models/ na laptop). Ścieżka ustawiana w config.yaml (sekcja detector)")
-    return path
+def model_num_classes(core: ov.Core, xml_path: str) -> int | None:
+    """Liczba klas z kształtu wyjścia (4 + nc, N); None, gdy wymiar dynamiczny."""
+    channels = core.read_model(existing_model_path(xml_path)).outputs[0].partial_shape[1]
+    return channels.get_length() - 4 if channels.is_static else None
 
 
 class YoloModel:
-    """Jeden skompilowany model YOLO z kolejką żądań asynchronicznych."""
+    """Jeden model YOLO: skompilowany per rozmiar wejścia, z kolejką żądań asynchronicznych."""
 
-    def __init__(self, spec: ModelSpec, detector_cfg: dict[str, Any], core: ov.Core) -> None:
-        self.spec, self.cfg, self.core = spec, detector_cfg, core
+    def __init__(self, name: str, cfg: dict[str, Any], common: dict[str, Any], core: ov.Core) -> None:
+        self.name, self.cfg, self.common, self.core = name, cfg, common, core
+        self.names = {int(k): v for k, v in cfg["names"].items()}
         self._queues: dict[int, ov.AsyncInferQueue] = {}
         self._results: dict[int, np.ndarray] = {}
-        self._check_num_classes()
-
-    def _check_num_classes(self) -> None:
-        """Liczba klas w modelu musi zgadzać się z configiem – inaczej nazwy klas byłyby błędne."""
-        channels = self.core.read_model(existing_model_path(self.spec.model_xml)).outputs[0].partial_shape[1]
-        if channels.is_static and channels.get_length() - 4 != self.spec.num_model_classes:
-            raise ValueError(f"Model {self.spec.model_xml} ma {channels.get_length() - 4} klas, a config.yaml "
-                             f"mówi {self.spec.num_model_classes} (num_model_classes)")
+        found = model_num_classes(core, cfg["model_xml"])
+        if found is not None and found != cfg["num_model_classes"]:
+            raise ValueError(f"{name}: model {cfg['model_xml']} ma {found} klas, a config.yaml "
+                             f"(detector.models.{name}.num_model_classes) mówi {cfg['num_model_classes']}")
 
     def _queue(self, imgsz: int) -> ov.AsyncInferQueue:
         """Skompilowany model dla danego rozmiaru wejścia (leniwie, raz na rozmiar)."""
         if imgsz not in self._queues:
-            compiled = self.core.compile_model(build_model(self.core, self.spec.model_xml, imgsz),
+            compiled = self.core.compile_model(build_model(self.core, self.cfg["model_xml"], imgsz),
                                                self.cfg["device"],
-                                               {"PERFORMANCE_HINT": self.cfg["performance_hint"]})
-            queue = ov.AsyncInferQueue(compiled, self.cfg["num_requests"])
+                                               {"PERFORMANCE_HINT": self.common["performance_hint"]})
+            queue = ov.AsyncInferQueue(compiled, self.common["num_requests"])
             queue.set_callback(self._on_done)
             self._queues[imgsz] = queue
-            log.info("Skompilowano %s na %s (wejście %dx%d)", self.spec.model_xml, self.cfg["device"], imgsz, imgsz)
+            log.info("Skompilowano %s (%s) na %s, wejście %dx%d", self.name, self.cfg["model_xml"],
+                     self.cfg["device"], imgsz, imgsz)
         return self._queues[imgsz]
 
     def _on_done(self, request: ov.InferRequest, job_id: int) -> None:
@@ -116,42 +104,13 @@ class YoloModel:
 
     def to_detections(self, output: np.ndarray, lb: Letterbox, region: Box) -> list[VehicleDetection]:
         """Wyjście sieci -> ramki w pikselach pełnej klatki, z nazwami klas z configu."""
-        raw = decode_yolo(output, self.cfg["conf_threshold"], self.cfg["nms_iou_threshold"], set(self.spec.names))
+        raw = decode_yolo(output, self.cfg["conf_threshold"], self.cfg["nms_iou_threshold"], set(self.names))
         return [VehicleDetection(lb.to_original(box).shift(region.x_min, region.y_min).clip(
-                    int(region.x_max), int(region.y_max)), self.spec.names[cls], conf)
+                    int(region.x_max), int(region.y_max)), self.names[cls], conf)
                 for box, cls, conf in raw]
 
-
-class VehicleDetector:
-    """Jeden lub kilka modeli YOLO; wyniki wszystkich modeli są łączone."""
-
-    def __init__(self, detector_cfg: dict[str, Any], classes_cfg: dict[str, Any],
-                 core: ov.Core | None = None) -> None:
-        self.cfg = detector_cfg
-        core = core or ov.Core()
-        self.models = [YoloModel(spec, detector_cfg, core) for spec in model_specs(detector_cfg, classes_cfg)]
-
-    def warmup(self) -> None:
-        """Kompiluje wszystkie modele i rozmiary przed startem filmu (żeby nie psuć pomiaru FPS)."""
-        for size in (self.cfg["imgsz_full"], self.cfg["imgsz_roi"]):
-            dummy = np.zeros((size, size, 3), np.uint8)
-            self.detect_regions(dummy, [Box(0, 0, size, size)], size)
-
-    def detect(self, frame: np.ndarray) -> list[VehicleDetection]:
-        """Detekcja na pełnej klatce."""
-        return self.detect_regions(frame, [Box(0, 0, frame.shape[1], frame.shape[0])], self.cfg["imgsz_full"])[0]
-
-    def detect_roi(self, frame: np.ndarray, beacon: Box) -> list[VehicleDetection]:
-        """Detekcja na wycinku wokół jednego koguta."""
-        return self.detect_rois(frame, [beacon])[0]
-
-    def detect_rois(self, frame: np.ndarray, beacons: list[Box]) -> list[list[VehicleDetection]]:
-        """Detekcja na wycinkach wokół wielu kogutów naraz (wszystkie żądania równolegle)."""
-        h, w = frame.shape[:2]
-        return self.detect_regions(frame, [self.roi_for(b, w, h) for b in beacons], self.cfg["imgsz_roi"])
-
     def roi_for(self, beacon: Box, frame_w: int, frame_h: int) -> Box:
-        """Wycinek: kogut rozszerzony wg configu (głównie w dół), nie mniejszy niż min_roi_fraction."""
+        """Wycinek tego modelu: kogut rozszerzony wg jego `roi`, nie mniejszy niż min_roi_fraction."""
         r = self.cfg["roi"]
         roi = beacon.expand(r["expand_left"], r["expand_right"], r["expand_up"], r["expand_down"])
         cx, cy = roi.center
@@ -159,17 +118,57 @@ class VehicleDetector:
         half_w, half_h = max(roi.width, min_side) / 2, max(roi.height, min_side) / 2
         return Box(cx - half_w, cy - half_h, cx + half_w, cy + half_h).clip(frame_w, frame_h)
 
-    def detect_regions(self, frame: np.ndarray, regions: list[Box], imgsz: int) -> list[list[VehicleDetection]]:
-        """Wycięcie (widok, bez kopii) -> letterbox -> wszystkie modele równolegle -> ramki w pełnej klatce."""
-        boxes = [Box(*r.to_int()) for r in regions]
-        letterboxed = [letterbox(frame[int(b.y_min):int(b.y_max), int(b.x_min):int(b.x_max)], imgsz)
-                       for b in boxes]
-        images = [img for img, _ in letterboxed]
-        for model in self.models:                 # start wszystkich modeli, potem czekanie
-            model.submit(images, imgsz)
-        results: list[list[VehicleDetection]] = [[] for _ in boxes]
+
+class VehicleDetector:
+    """Zestaw niezależnych modeli; wyniki wszystkich są łączone (role klas decydują o reszcie)."""
+
+    def __init__(self, config: dict[str, Any], core: ov.Core | None = None) -> None:
+        core = core or ov.Core()
+        common = config["detector"]
+        self.models = [YoloModel(n, m, common, core) for n, m in enabled_models(config).items()]
+        if not self.models:
+            raise ValueError("Żaden model nie jest włączony (config.yaml -> detector.models.*.enabled)")
+
+    def describe(self) -> dict[str, dict[str, Any]]:
+        """Użyte modele i urządzenia (do stats.json)."""
+        return {m.name: {"model_xml": m.cfg["model_xml"], "device": m.cfg["device"]} for m in self.models}
+
+    def warmup(self) -> None:
+        """Kompiluje wszystkie modele i rozmiary przed startem filmu (żeby nie psuć pomiaru FPS)."""
         for model in self.models:
-            for i, out in enumerate(model.collect(len(images), imgsz)):
+            for size in {model.cfg.get("imgsz_full"), model.cfg.get("imgsz_roi")} - {None}:
+                model.submit([np.zeros((size, size, 3), np.uint8)], size)
+                model.collect(1, size)
+
+    def detect(self, frame: np.ndarray) -> list[VehicleDetection]:
+        """Detekcja na pełnej klatce (modele z imgsz_full)."""
+        full = Box(0, 0, frame.shape[1], frame.shape[0])
+        jobs = [(m, m.cfg["imgsz_full"], [full]) for m in self.models if m.cfg.get("imgsz_full")]
+        return self._run(frame, jobs, 1)[0]
+
+    def detect_roi(self, frame: np.ndarray, beacon: Box) -> list[VehicleDetection]:
+        """Detekcja na wycinkach wokół jednego koguta."""
+        return self.detect_rois(frame, [beacon])[0]
+
+    def detect_rois(self, frame: np.ndarray, beacons: list[Box]) -> list[list[VehicleDetection]]:
+        """Dla każdego koguta: detekcje wszystkich modeli z imgsz_roi (każdy na swoim wycinku)."""
+        h, w = frame.shape[:2]
+        jobs = [(m, m.cfg["imgsz_roi"], [m.roi_for(b, w, h) for b in beacons])
+                for m in self.models if m.cfg.get("imgsz_roi")]
+        return self._run(frame, jobs, len(beacons))
+
+    def _run(self, frame: np.ndarray, jobs: list, count: int) -> list[list[VehicleDetection]]:
+        """Wszystkie modele startują razem, potem zbieramy wyniki. Wycinki = widoki, bez kopii klatki."""
+        prepared = []
+        for model, imgsz, regions in jobs:
+            boxes = [Box(*r.to_int()) for r in regions]
+            letterboxed = [letterbox(frame[int(b.y_min):int(b.y_max), int(b.x_min):int(b.x_max)], imgsz)
+                           for b in boxes]
+            model.submit([img for img, _ in letterboxed], imgsz)
+            prepared.append((model, imgsz, boxes, letterboxed))
+        results: list[list[VehicleDetection]] = [[] for _ in range(count)]
+        for model, imgsz, boxes, letterboxed in prepared:
+            for i, out in enumerate(model.collect(len(boxes), imgsz)):
                 results[i].extend(model.to_detections(out, letterboxed[i][1], boxes[i]))
         return results
 
@@ -182,7 +181,6 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if len(sys.argv) < 2:
         sys.exit("Użycie: python -m src.inference.vehicle_detector <obraz.jpg>")
-    cfg = load_config()
-    detector = VehicleDetector(cfg["detector"], cfg["classes"])
+    detector = VehicleDetector(load_config())
     for d in detector.detect(cv2.imread(sys.argv[1])):
         log.info("%-14s %.2f %s", d.class_name, d.confidence, d.box.to_list())

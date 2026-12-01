@@ -25,7 +25,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
         raise FileNotFoundError(f"Brak pliku konfiguracji: {path}. Skopiuj config.yaml z repozytorium.")
     with path.open(encoding="utf-8") as f:
         config = yaml.safe_load(f)
-    validate_classes(config["classes"])
+    validate_roles(config)
     return config
 
 
@@ -65,14 +65,19 @@ def px_area(value: float, frame_height: int, reference_height: int = 1080) -> fl
     return value * (frame_height / reference_height) ** 2
 
 
-def validate_classes(classes: dict[str, Any]) -> None:
-    """Sprawdza, czy każda klasa użyta w rolach istnieje w `names`."""
-    names = set(classes["names"].values())
-    for role, members in classes["roles"].items():
+def enabled_models(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Włączone modele z detector.models (nazwa -> ustawienia)."""
+    return {name: m for name, m in config["detector"]["models"].items() if m.get("enabled", True)}
+
+
+def validate_roles(config: dict[str, Any]) -> None:
+    """Ostrzega, gdy rola używa klasy, której nie daje żaden włączony model."""
+    names = {n for m in enabled_models(config).values() for n in m["names"].values()}
+    for role, members in config["classes"]["roles"].items():
         unknown = set(members or []) - names
         if unknown:
-            log.warning("Rola '%s' zawiera klasy spoza classes.names: %s (zostaną zignorowane)",
-                        role, sorted(unknown))
+            log.info("Rola '%s': klas %s nie daje żaden włączony model (zostaną pominięte)",
+                     role, sorted(unknown))
 
 
 def resolve_path(path: str | Path) -> Path:

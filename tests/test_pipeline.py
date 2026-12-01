@@ -8,7 +8,7 @@ from src.config import load_config, resolve_path
 from src.pipeline.run_video import process_video
 
 CFG = load_config()
-pytestmark = pytest.mark.skipif(not resolve_path(CFG["detector"]["model_xml"]).exists(),
+pytestmark = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(),
                                 reason="brak modelu – uruchom python -m src.train.export")
 
 

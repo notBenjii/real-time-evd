@@ -57,10 +57,10 @@ def test_seconds_to_frames(seconds, fps, expected):
 
 def test_config_loads_and_overrides():
     cfg = load_config()
-    original_device = cfg["detector"]["device"]
-    new = merge_overrides(cfg, {"detector.device": "XYZ"})
-    assert new["detector"]["device"] == "XYZ"
-    assert cfg["detector"]["device"] == original_device  # oryginał nienaruszony
+    original = cfg["detector"]["models"]["vehicle_model"]["device"]
+    new = merge_overrides(cfg, {"detector.models.vehicle_model.device": "XYZ"})
+    assert new["detector"]["models"]["vehicle_model"]["device"] == "XYZ"
+    assert cfg["detector"]["models"]["vehicle_model"]["device"] == original  # oryginał nienaruszony
 
 
 def test_openvino_telemetry_disabled_on_import():

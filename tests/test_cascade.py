@@ -94,8 +94,7 @@ def test_audio_lowers_thresholds_only():
 
 def test_require_lightbar_variant():
     lightbar = VehicleDetection(Box(295, 98, 325, 110), "lightbar", 0.8)
-    overrides = {"cascade.require_lightbar": True, "classes.roles.lightbar": ["lightbar"],
-                 "classes.names": {2: "car", 99: "lightbar"}}
+    overrides = {"cascade.require_lightbar": True, "classes.roles.lightbar": ["lightbar"]}
     assert not run([cand(0.9)], [VEHICLE], **overrides)[0][0].alarm          # pojazd bez koguta
     d = run([cand(0.9)], [VEHICLE, lightbar], **overrides)[0][0]
     assert d.alarm and d.lightbar_box == lightbar.box
@@ -138,5 +137,5 @@ def test_led_filter_irregular_and_fast():
 
 def test_led_filter_skipped_when_lightbar_near():
     lightbar = VehicleDetection(Box(295, 98, 325, 110), "lightbar", 0.8)
-    overrides = {"classes.roles.lightbar": ["lightbar"], "classes.names": {2: "car", 99: "lightbar"}}
+    overrides = {"classes.roles.lightbar": ["lightbar"]}
     assert run([cand(0.9, flicker_score=0.1)], [VEHICLE, lightbar], **overrides)[0][0].alarm

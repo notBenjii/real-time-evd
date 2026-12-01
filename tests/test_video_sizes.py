@@ -16,7 +16,7 @@ from src.pipeline.run_video import process_video
 from src.pipeline.video_io import VideoReader, VideoWriter, work_size
 
 CFG = load_config()
-needs_model = pytest.mark.skipif(not resolve_path(CFG["detector"]["model_xml"]).exists(), reason="brak modelu")
+needs_model = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(), reason="brak modelu")
 
 
 @pytest.mark.parametrize("src,expected", [((3840, 2160), (1920, 1080)), ((640, 360), (640, 360)),

@@ -91,12 +91,26 @@ def parse_overrides(pairs: list[str]) -> dict[str, Any]:
     return overrides
 
 
+def device_overrides(config: dict[str, Any], devices: list[str] | None) -> dict[str, str]:
+    """--device GPU (wszystkie modele) albo --device vehicle_model=GPU --device lightbar_model=NPU."""
+    overrides = {}
+    for item in devices or []:
+        name, sep, device = item.partition("=")
+        targets = [name] if sep else list(config["detector"]["models"])
+        for model in targets:
+            if model not in config["detector"]["models"]:
+                raise SystemExit(f"--device: nieznany model '{model}' (są: {list(config['detector']['models'])})")
+            overrides[f"detector.models.{model}.device"] = device if sep else item
+    return overrides
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Wykrywanie aktywnych pojazdów uprzywilejowanych na MP4.",
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     parser.add_argument("video", type=Path, help="ścieżka do pliku MP4")
     parser.add_argument("--config", type=Path, default=None, help="inny plik konfiguracji")
-    parser.add_argument("--device", default=None, help="CPU / GPU / NPU / AUTO (nadpisuje config)")
+    parser.add_argument("--device", action="append", default=None, metavar="URZĄDZENIE|MODEL=URZĄDZENIE",
+                        help="CPU / GPU / NPU / AUTO dla wszystkich modeli albo np. lightbar_model=NPU")
     parser.add_argument("--no-video", action="store_true", help="bez zapisu wideo (czysty pomiar FPS)")
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--out", type=Path, default=None, help="katalog wyjściowy (domyślnie outputs/...)")
@@ -109,11 +123,11 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = build_parser().parse_args()
     overrides = parse_overrides(args.set)
-    if args.device:
-        overrides["detector.device"] = args.device
+    config = load_config(args.config)
+    overrides.update(device_overrides(config, args.device))
     if args.no_video:
         overrides["output.write_video"] = False
-    process_video(args.video, load_config(args.config), overrides=overrides, output_dir=args.out,
+    process_video(args.video, config, overrides=overrides, output_dir=args.out,
                   max_frames=args.max_frames)
 
 

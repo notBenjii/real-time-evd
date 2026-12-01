@@ -15,7 +15,7 @@ from src.pipeline.video_io import VideoReader
 from src.types import BeaconCandidate, BeaconFeatures, Box
 
 CFG = load_config()
-pytestmark = pytest.mark.skipif(not resolve_path(CFG["detector"]["model_xml"]).exists(),
+pytestmark = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(),
                                 reason="brak modelu – uruchom python -m src.train.export")
 BEACON_ON, BEACON_OFF = 2.0, 5.0
 

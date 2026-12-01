@@ -76,31 +76,29 @@ def check_h264_encoder() -> Check:
     return ok, "koder H.264 w PyAV: " + ("libx264" if ok else "BRAK – zainstaluj oficjalną paczkę 'av' z pip")
 
 
-def check_model_files() -> list[Check]:
-    cfg = load_config()
-    paths = {"detector.model_xml": cfg["detector"]["model_xml"]}
-    if cfg["feature_classifier"]["mode"] == "model":
-        paths["feature_classifier.model_xml"] = cfg["feature_classifier"]["model_xml"]
-    if cfg["audio"]["enabled"]:
-        paths["audio.model_xml"] = cfg["audio"]["model_xml"]
-    results = []
-    for key, rel in paths.items():
-        xml = resolve_path(rel)
-        ok = xml.exists() and xml.with_suffix(".bin").exists()
-        results.append((ok, f"{key}: {rel}" + ("" if ok else " – BRAK pliku .xml/.bin")))
-    return results
-
-
-def check_num_classes() -> Check:
+def check_models() -> list[Check]:
+    """Każdy włączony model: pliki .xml/.bin i liczba klas zgodna z configiem."""
     import openvino as ov
 
-    cfg = load_config()
-    xml = resolve_path(cfg["detector"]["model_xml"])
-    if not xml.exists():
-        return False, "liczba klas: nie sprawdzono (brak modelu)"
-    channels = ov.Core().read_model(xml).outputs[0].partial_shape[1].get_length()
-    expected = cfg["classes"]["num_model_classes"]
-    return channels - 4 == expected, f"liczba klas modelu: {channels - 4}, w config.yaml: {expected}"
+    from src.config import enabled_models
+    from src.inference.vehicle_detector import model_num_classes
+
+    cfg, core, results = load_config(), ov.Core(), []
+    for name, m in enabled_models(cfg).items():
+        xml = resolve_path(m["model_xml"])
+        if not (xml.exists() and xml.with_suffix(".bin").exists()):
+            results.append((False, f"{name}: {m['model_xml']} – BRAK pliku .xml/.bin"))
+            continue
+        found = model_num_classes(core, m["model_xml"])
+        ok = found in (None, m["num_model_classes"])
+        results.append((ok, f"{name}: {m['model_xml']} na {m['device']}, klasy modelu {found}, "
+                            f"w configu {m['num_model_classes']}"))
+    for key in ("feature_classifier", "audio"):
+        section = cfg[key]
+        if section.get("mode") == "model" or section.get("enabled") is True:
+            xml = resolve_path(section["model_xml"])
+            results.append((xml.exists(), f"{key}: {section['model_xml']}" + ("" if xml.exists() else " – BRAK")))
+    return results
 
 
 def main() -> int:
@@ -108,7 +106,7 @@ def main() -> int:
     checks: list[Check] = [check_python(), check_telemetry_off()]
     checks += [check_package(p)() for p in ("openvino", "av", "cv2", "numpy", "yaml", "streamlit")]
     if checks[2][0]:
-        checks += [check_devices(), *check_model_files(), check_num_classes()]
+        checks += [check_devices(), *check_models()]
     if checks[3][0]:
         checks += [check_h264_encoder(), check_hw_decode()]
     for ok, message in checks:

@@ -34,7 +34,7 @@ def export_openvino(weights: str, name: str, imgsz: int, int8: bool, data: str |
         shutil.rmtree(target)
     shutil.move(str(exported), target)
     xml = next(target.glob("*.xml"))
-    log.info("Zapisano %s (klasy: %d). Wpisz tę ścieżkę w config.yaml -> detector.model_xml",
+    log.info("Zapisano %s (klasy: %d). Wpisz tę ścieżkę w config.yaml -> detector.models.<model>.model_xml",
              xml, len(model.names))
     return xml
 

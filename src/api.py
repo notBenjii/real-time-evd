@@ -45,7 +45,7 @@ log = logging.getLogger(__name__)
 
 def create_detector(config: dict[str, Any]) -> VehicleDetector:
     """Detektor z rozgrzewką (kompilacja modelu nie wlicza się do FPS)."""
-    detector = VehicleDetector(config["detector"], config["classes"])
+    detector = VehicleDetector(config)
     detector.warmup()
     return detector
 
@@ -66,7 +66,8 @@ class EmergencyVerifier:
         self.config, self.scale = config, scale
         self.roles = ClassRoles(config["classes"])
         self.tracker = IoUTracker(config["tracker"], fps)
-        self.verifier = RoiVerifier(detector or create_detector(config), config["detector"], fps)
+        self.detector = detector or create_detector(config)
+        self.verifier = RoiVerifier(self.detector, config["detector"], fps)
         self.temporal = TemporalFilter(config["temporal"], fps)
         self.thresholds = thresholds_from_config(config["feature_classifier"])
         self.classifier = FeatureClassifier(config["feature_classifier"], fps,
@@ -126,7 +127,7 @@ class EmergencyVerifier:
         """Statystyki do stats.json: lejek, czasy etapów, ile razy uruchomiono YOLO."""
         times = self.timer.summary_ms(self.frames)
         times["3a_w_tym_yolo"] = round(1000 * self.verifier.inference_s / max(self.frames, 1), 3)
-        return {"device": self.config["detector"]["device"],
+        return {"models": self.detector.describe(),
                 "stage_ms_per_frame": dict(sorted(times.items())),
                 "yolo_roi_runs": self.verifier.inference_runs,
                 "warnings": self.warnings,

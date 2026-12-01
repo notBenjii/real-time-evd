@@ -58,53 +58,62 @@ beacon_mock:
   min_onsets: 2             # kandydat dopiero od 2. zapalenia (stałe światła odpadają)
   score_onsets: 3           # tyle zapaleń w oknie = score 1
 
-# --- Klasy modelu i ich role -------------------------------------------------
-# TERAZ (tymczasowo): yolo11n z COCO – car/bus/truck jako pojazd, traffic light do wygaszania.
-#
-# DOCELOWO (nasz model, 2 klasy):
-#   classes:
-#     num_model_classes: 2
-#     names: {0: siren_vehicle, 1: lightbar}
-#     roles: {vehicle: [siren_vehicle], lightbar: [lightbar], suppress: []}
-#   detector.model_xml: "models/siren_lightbar_fp16/best.xml"
-#
-# WARIANT ZAPASOWY (tylko config): pojazdy z COCO + kogut z naszego modelu:
-#   classes: jak TERAZ (COCO), roles.lightbar: [lightbar]
-#   detector.extra_models: [{model_xml: "models/siren_lightbar_fp16/best.xml",
-#                            num_model_classes: 2, names: {1: lightbar}}]
-#   cascade.require_lightbar: true   # pojazd uprzywilejowany = pojazd z kogutem na dachu
+# --- Role klas -------------------------------------------------------------------
+# Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
+# DOMYŚLNY wariant docelowy: dwa modele jednoklasowe (patrz detector.models):
+#   vehicle: [siren_vehicle]   lightbar: [lightbar]   suppress: []
+# TERAZ (tymczasowo, dopóki nie ma naszego modelu pojazdów): COCO car/bus/truck + traffic_light.
 classes:
-  num_model_classes: 80     # ile klas ma model (sprawdza scripts/check_env.py)
-  names:                    # id w modelu -> nasza nazwa; id spoza listy są ignorowane
-    2: car
-    5: bus
-    7: truck
-    9: traffic_light
   roles:
     vehicle: [car, bus, truck]   # dają box_2d pojazdu
-    lightbar: []                 # dają lightbar_box_2d
+    lightbar: [lightbar]         # dają lightbar_box_2d (z lightbar_model, gdy włączony)
     suppress: [traffic_light]    # kandydat w takiej ramce = odrzucony
 
-# --- Detektor YOLO (OpenVINO) -------------------------------------------------
+# --- Detektory YOLO (OpenVINO) – niezależne modele ----------------------------------
+# Każdy model: własny plik, urządzenie, progi, rozmiar wejścia i wycinek wokół koguta.
+#   imgsz_full: null  -> model NIE działa na pełnej klatce (tylko na wycinkach ROI)
+#   imgsz_roi:  null  -> model NIE działa na wycinkach
+# Zmiana wariantu = tylko ten plik (np. wspólny model 2-klasowy: jeden wpis z names {0:…, 1:…}).
 detector:
-  model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"   # model główny, klasy z `classes`
-  extra_models: []          # dodatkowe modele uruchamiane razem z głównym (patrz wyżej)
-  device: "CPU"             # CPU / GPU / NPU / AUTO
-  imgsz_full: 640           # rozmiar wejścia dla detect() na pełnej klatce
-  imgsz_roi: 320            # rozmiar wejścia dla detect_roi() (model musi mieć wejście dynamiczne
-                            # albo zostanie przeskalowany do swojego stałego rozmiaru)
-  conf_threshold: 0.25
-  nms_iou_threshold: 0.45
-  num_requests: 4           # liczba równoległych żądań w AsyncInferQueue
+  num_requests: 4           # równoległe żądania w AsyncInferQueue (na model)
   performance_hint: "LATENCY"   # LATENCY / THROUGHPUT
-  roi:                      # wycinek wokół koguta, w wielokrotnościach jego rozmiaru
-    min_roi_fraction: 0.15  # wycinek nie mniejszy niż 15% wysokości klatki (kogut bywa malutki);
-                            # mały wycinek jest POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka)
-    expand_left: 3.0        # w lewo o 3x szerokość koguta
-    expand_right: 3.0
-    expand_up: 1.0
-    expand_down: 6.0        # pojazd jest POD kogutem
   verify_interval_s: 0.5    # wynik YOLO dla danego tracka ważny przez tyle sekund
+  models:
+    vehicle_model:          # pojazd z kogutem
+      enabled: true
+      # DOCELOWO: model_xml: "models/vehicle/vehicle_fp16/best.xml", num_model_classes: 1,
+      #           names: {0: siren_vehicle}
+      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+      num_model_classes: 80 # ile klas ma model (sprawdzane przy starcie i w check_env)
+      names: {2: car, 5: bus, 7: truck, 9: traffic_light}   # id spoza listy są ignorowane
+      device: "CPU"         # CPU / GPU / NPU / AUTO
+      conf_threshold: 0.25
+      nms_iou_threshold: 0.45
+      imgsz_full: 640
+      imgsz_roi: 320
+      roi:                  # wycinek wokół koguta, w wielokrotnościach jego rozmiaru
+        min_roi_fraction: 0.15  # nie mniejszy niż 15% wysokości klatki; mały wycinek jest
+                                # POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka)
+        expand_left: 3.0
+        expand_right: 3.0
+        expand_up: 1.0
+        expand_down: 6.0    # pojazd jest POD kogutem
+    lightbar_model:         # sam kogut (włączony LUB wyłączony) – TYLKO na wycinkach ROI
+      enabled: false        # włącz po wytrenowaniu (python -m src.train.train --model lightbar)
+      model_xml: "models/lightbar/lightbar_fp16/best.xml"
+      num_model_classes: 1
+      names: {0: lightbar}
+      device: "CPU"
+      conf_threshold: 0.3
+      nms_iou_threshold: 0.45
+      imgsz_full: null
+      imgsz_roi: 384        # taki sam jak przy treningu na wycinkach (train.lightbar.imgsz)
+      roi:                  # ciasny wycinek wokół koguta
+        min_roi_fraction: 0.06
+        expand_left: 1.5
+        expand_right: 1.5
+        expand_up: 1.5
+        expand_down: 1.5
 
 # --- Tracker IoU --------------------------------------------------------------
 tracker:

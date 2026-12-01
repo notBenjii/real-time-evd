@@ -19,6 +19,7 @@ class RoiVerifier:
     """Callable dla kaskady: verify(kandydaci) -> {track_id: detekcje}."""
 
     def __init__(self, detector: VehicleDetector, detector_cfg: dict[str, Any], fps: float) -> None:
+        """`detector_cfg` = sekcja detector (verify_interval_s)."""
         self.detector = detector
         self.interval = seconds_to_frames(detector_cfg["verify_interval_s"], fps)
         self.cache: dict[int, tuple[int, list[VehicleDetection]]] = {}
