@@ -21,6 +21,8 @@ beacon_mock:
   max_candidates: 10        # ile najjaśniejszych plam zwracamy na klatkę
   morph_kernel_px: 5        # domknięcie morfologiczne, łączy fragmenty koguta
   score_diff_scale: 120.0   # różnica jasności dająca score = 1
+  history_s: 2.0            # jak długo pamiętamy zapalenia (do liczenia częstotliwości)
+  min_onset_gap_s: 0.08     # zapalenia bliżej niż to w czasie = to samo zapalenie
 
 # --- Klasy modelu i ich role -------------------------------------------------
 # Tymczasowo: yolo11n z COCO (car/bus/truck jako pojazd, traffic light do wygaszania).
@@ -111,6 +113,7 @@ confidence:
 temporal:
   on_delay_s: 0.1           # tyle potwierdzeń z rzędu, by włączyć alarm (MAŁE!)
   off_delay_s: 1.0          # tyle bez potwierdzenia, by wyłączyć (kogut ma przerwy)
+  lightbar_memory_s: 0.5    # lightbar_box = suma ramek migających świateł z tego okna
   group_iou: 0.3            # plamy z pojazdami o takim IoU = jeden pojazd w wyniku
 
 # --- Audio (opcjonalnie) ------------------------------------------------------

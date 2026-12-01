@@ -1,14 +1,17 @@
 """Atrapa części A: prosta heurystyka „jasne + nasycone + zmienia się między klatkami”.
 
 Służy tylko do testowania całego pipeline'u bez kodu kolegów.
-Wypełnia cechy color, brightness i blob_area; pozostałe zostają None.
+Wypełnia cechy color, brightness, blob_area oraz zgrubnie frequency_hz i duration_s
+(z odstępów między kolejnymi „zapaleniami” w tym samym miejscu). flicker_score zostaje None.
 
 Uruchom: python -m src.interface.mock_beacon videos/film.mp4
 """
 from __future__ import annotations
 
 import logging
+import statistics
 import sys
+from collections import deque
 from typing import Any
 
 import cv2
@@ -40,9 +43,11 @@ class MockBeaconSource(BeaconSource):
         size = self.params["morph_kernel_px"]
         self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
         self.prev_value: np.ndarray | None = None
+        self.onsets: deque[tuple[Box, float]] = deque()   # (gdzie, kiedy) – historia zapaleń
 
     def reset(self) -> None:
         self.prev_value = None
+        self.onsets.clear()
 
     def get_candidates(self, frame: np.ndarray, frame_id: int,
                        timestamp_s: float) -> list[BeaconCandidate]:
@@ -50,8 +55,28 @@ class MockBeaconSource(BeaconSource):
         value = hsv[:, :, 2]
         diff = self._frame_diff(value)
         mask = self._light_mask(hsv, diff)
-        candidates = self._blobs_to_candidates(mask, hsv, diff, frame_id)
-        return candidates[: self.params["max_candidates"]]
+        candidates = self._blobs_to_candidates(mask, hsv, diff, frame_id)[: self.params["max_candidates"]]
+        self._add_timing_features(candidates, timestamp_s)
+        return candidates
+
+    def _add_timing_features(self, candidates: list[BeaconCandidate], now: float) -> None:
+        """Częstotliwość = 1 / mediana odstępów między zapaleniami w tym samym miejscu."""
+        p = self.params
+        while self.onsets and now - self.onsets[0][1] > p["history_s"]:
+            self.onsets.popleft()
+        for cand in candidates:
+            times = [t for box, t in self.onsets if self._same_place(box, cand.box)]
+            if not times or now - times[-1] >= p["min_onset_gap_s"]:
+                times.append(now)
+                self.onsets.append((cand.box, now))
+            intervals = [b - a for a, b in zip(times, times[1:])]
+            cand.features.duration_s = now - times[0]
+            cand.features.frequency_hz = 1.0 / statistics.median(intervals) if intervals else None
+
+    @staticmethod
+    def _same_place(a: Box, b: Box) -> bool:
+        (ax, ay), (bx, by) = a.center, b.center
+        return ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 <= max(a.diagonal, b.diagonal)
 
     def _frame_diff(self, value: np.ndarray) -> np.ndarray:
         """Bezwzględna zmiana jasności względem poprzedniej klatki (pierwsza klatka = zera)."""
