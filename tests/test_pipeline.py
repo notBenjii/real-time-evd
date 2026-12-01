@@ -37,3 +37,12 @@ def test_night_synthetic_alarms_with_default_config(tmp_path):
     active = [r["timestamp_s"] for r in rows if r["emergency_active"]]
     assert active, "brak alarmu na nocnym filmie przy domyślnym configu"
     assert 2.0 <= active[0] <= 3.2 and active[-1] < 5.0 + load_config()["temporal"]["off_delay_s"] + 0.2
+
+
+def test_synthetic_video_size_option(tmp_path):
+    import cv2
+    video = make_synthetic_video(tmp_path / "big.mp4", seconds=0.2, fps=10, night=True, size=(1280, 720))
+    cap = cv2.VideoCapture(str(video))
+    ok, frame = cap.read()
+    cap.release()
+    assert ok and frame.shape[:2] == (720, 1280)

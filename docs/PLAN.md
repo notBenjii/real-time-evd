@@ -32,8 +32,8 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   fallback, poprawka z pełnej klatki (syntetyczny: maks. skok 43 -> 9 px, F1 bez zmian)
 - ✅ Pełna klatka asynchronicznie + `device_full` (synt., Core Ultra 155H: bez ścieżki ~350 FPS,
   CPU sync ~170, CPU async ~200, iGPU async ~305) -> na laptopie demo: `device_full: GPU`
-- 🔜 Pre-AI na syntetycznym filmie: `flicker_score` (spectral_purity) = 0 -> reguła `swiatlo_stopu`
-  zeruje kogut 3.75 Hz (widać w debug.jsonl) – uzgodnić z częścią A mapowanie cechy / regułę
+- ✅ ~~Pre-AI: `flicker_score` = 0 -> reguła `swiatlo_stopu` zeruje kogut~~ – nieaktualne po zmianach
+  części A (2026-12-01): kogut ma `flicker_score` > 0 albo None, reguła na nim nie działa (debug.jsonl)
 - ✅ Tryby `run_video.py --mode benchmark|live|replay` (+ `--pace realtime|max`), duży znacznik EMERGENCY
 
 - ✅ Benchmarki (`docs/BENCHMARKS.md`): `benchmark_devices.py`, `benchmark_pipeline.py` (FPS całego
@@ -87,6 +87,9 @@ dla jjmxm – przeciek klatek) → `dedup` → `check_labels --merged` → `trai
 - ⏳ Więcej oznaczonych nagrań z kogutem (dziś 1 z kogutem, mało do strojenia progów).
 
 ## Laptop demo (Intel Core Ultra 7 165U, Ubuntu) – ⏳ nic jeszcze nie uruchomione
+**`bash scripts/demo_check.sh`** – próba generalna jednym poleceniem -> `outputs/demo_check_<czas>/report.md`
+(odesłać zespołowi). Z raportu wybieramy preset na prezentację: z zapisem wideo QSV i sieci na iGPU
+przeszkadzają sobie (docs/BENCHMARKS.md, sekcja 5).
 `setup_laptop.sh` → `get_models.sh` → `check_env.py` (GPU/NPU) → `offline_smoke_test.sh` →
 `benchmark_devices.py` / `benchmark_pipeline.py` → `check_quality.sh --device GPU`.
 

@@ -33,8 +33,9 @@ Sprawdzenie:
   .venv/bin/python scripts/check_env.py          # oczekiwane urządzenia: CPU, GPU, NPU
 
 == 4. Modele i filmy ==
-Skopiuj z Maca katalogi models/ i videos/ (nie są w gicie).
+  bash scripts/get_models.sh                     # modele z GitHub Releases (models-*)
+  .venv/bin/python scripts/fetch_videos.py       # filmy z videos/links.txt (+ labels/ są w gicie)
 
-== 5. Test ==
-  bash scripts/offline_smoke_test.sh
+== 5. Próba generalna (jedno polecenie, raport do odesłania zespołowi) ==
+  bash scripts/demo_check.sh                     # outputs/demo_check_<czas>/report.md
 EOF

@@ -4,7 +4,8 @@ import pytest
 from src.config import PRESET_ENV, load_config
 
 
-def test_demo_preset_moves_networks_to_gpu():
+def test_demo_preset_moves_networks_to_gpu(monkeypatch):
+    monkeypatch.delenv(PRESET_ENV, raising=False)       # conftest.py ustawia preset `mechanika`
     cfg = load_config(preset="demo")
     models = cfg["detector"]["models"]
     assert cfg["active_preset"] == "demo"

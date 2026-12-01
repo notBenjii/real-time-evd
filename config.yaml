@@ -381,7 +381,8 @@ detector:
       num_model_classes: 1
       names: {0: lightbar}
       device: "CPU"
-      conf_threshold: 0.3
+      conf_threshold: 0.2   # 0.3 -> 0.2 (2026-12-01): z wymogiem auta czas do alarmu 7.2 s -> 0.77 s,
+                            # fałszywe alarmy 14% klatek negatywów (0.15: 15.6%, ten sam czas)
       nms_iou_threshold: 0.45
       imgsz_full: null
       imgsz_roi: 384        # taki sam jak przy treningu na wycinkach (train.lightbar.imgsz)
@@ -391,6 +392,23 @@ detector:
         expand_right: 1.5
         expand_up: 1.5
         expand_down: 1.5
+    car_model:              # zwykłe auta COCO (car/bus/truck) – plama MUSI leżeć na dachu jakiegoś auta
+      enabled: true         # (latarnie, reklamy, znaki nie leżą na aucie -> odpadają); traffic_light = suppress
+      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+      num_model_classes: 80
+      names: {2: car, 5: bus, 7: truck, 9: traffic_light}
+      device: "CPU"
+      device_full: null
+      conf_threshold: 0.25
+      nms_iou_threshold: 0.45
+      imgsz_full: 640
+      imgsz_roi: 320
+      roi:                  # jak vehicle_model: wycinek z miejscem na auto pod kogutem
+        min_roi_fraction: 0.15
+        expand_left: 3.0
+        expand_right: 3.0
+        expand_up: 1.0
+        expand_down: 6.0
 
 # --- Ścieżka „pojazd najpierw” (src/fusion/full_frame.py) ---------------------------
 # Rzadka detekcja YOLO na PEŁNEJ klatce: ratuje czułość w dzień i przy dalekich pojazdach
@@ -453,10 +471,10 @@ match:
 # --- Kaskada decyzyjna ---------------------------------------------------------
 cascade:
   verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
-  require_lightbar: false   # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
-  veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
+  require_lightbar: true    # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
+  veto_enabled: true        # YES bez auta pod plamą = brak alarmu (latarnie, reklamy, znaki)
   fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
-    enabled: true
+    enabled: false          # wyłączone: KAŻDY alarm wymaga wykrytego auta (car_model / vehicle_model)
     only_in_light_modes: [night]    # tryb oświetlenia z części A; w dzień pojazd musi być wykryty
                                     # (zmierzch odpada: dzienne nagrania bywają ocenione jako „dusk”)
     allow_unknown_light_mode: true  # źródło bez trybu oświetlenia (np. atrapa) -> fallback wolno
@@ -566,7 +584,21 @@ presets:
   demo:                     # laptop Intel na prezentacji: sieci na iGPU, CPU dla części A i dekodowania
     detector.models.vehicle_model.device_full: GPU   # pełna klatka (async, liczy się w tle)
     detector.models.lightbar_model.device: GPU       # kogut na wycinkach
+  demo_x264:                # jak demo, ale wideo kodowane programowo (libx264): sprzętowy koder QSV dzieli
+    detector.models.vehicle_model.device_full: GPU   # iGPU z sieciami – na Core Ultra 7 155H z wideo
+    detector.models.lightbar_model.device: GPU       # demo+QSV ~40 FPS, demo+x264 ~40–45, cpu+QSV ~47
+    output.video_codecs: [libx264]                   # (docs/BENCHMARKS.md, sekcja 5); na 165U do zmierzenia
+  demo_npu:                 # jak demo, ale model kogutów na NPU (stały rozmiar wejścia 384 – NPU tego wymaga);
+    detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
+    detector.models.lightbar_model.device: NPU
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
+  mechanika:                # testy i film syntetyczny: na nim NIE MA aut, więc wyłączamy wymóg auta pod plamą
+    detector.models.car_model.enabled: false   # (tests/conftest.py, offline_smoke_test.sh); stara kaskada:
+    cascade.require_lightbar: false            # alarm z samych cech + fallback ramki pojazdu w nocy
+    cascade.veto_enabled: false
+    cascade.fallback_box.enabled: true
+    cascade.fallback_box.only_in_light_modes: [night, dusk, day]   # syntetyk bywa oceniony jako „dusk”
+    beacon_a.roof_only: false                  # syntetyczny „pojazd” nie jest autem dla YOLO -> brak dachu
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:
@@ -603,3 +635,5 @@ train:
       negatives_per_image: 1    # wycinki bez koguta (tło)
       min_visible: 0.4          # ramka w wycinku, jeśli widać >= 40% jej pola
       seed: 0
+      hard_negatives: "datasets/raw/hard_negatives/lightbar_crops"   # wycinki z fałszywych alarmów
+                                # (scripts/mine_negatives.py); dokładane do train; brak katalogu = nic

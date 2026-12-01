@@ -111,7 +111,9 @@ pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
 | co system uważa za kogut (na nagraniu) | `python -m src.pipeline.run_video videos/film.mp4 --mode live --explain` |
 | sama część A | `python scripts/eval_part_a.py videos/a.mp4 videos/b.mp4 [--profile cctv]` |
 | negatywy z filmów bez koguta | `python scripts/extract_frames.py` |
-| ponowny trening + eksport | `bash scripts/retrain.sh vehicle` (albo `lightbar`; `--trial` = próbnie) |
+| trudne negatywy z fałszywych alarmów → dotrenowanie (całość, ustawienia na górze skryptu) | `bash scripts/hard_negatives.sh` (`--from collect`, `--only review`…) |
+| ponowny trening + eksport | `bash scripts/retrain.sh vehicle` (albo `lightbar`, `all`; `--trial`, `--finetune`) |
+| podgląd treningu (pasek, czas do końca) | `python scripts/train_progress.py --wait-new` (retrain.sh otwiera sam) |
 | liczby na slajdy | `python scripts/presentation_stats.py` → `outputs/presentation/stats_*.md` |
 
 Warianty: **A** = obecny config, **B** = + model kogutów wymagany (mniej fałszywych alarmów),
@@ -132,6 +134,16 @@ Klasyfikator cech: etykiety wstępne z `labels/` (1 = w przedziale migania – s
 miniatury i poprawić `label` + `label_source: manual`; 0 = pewna). Regresja logistyczna (sklearn
 tylko przy treningu) zapisana jako model OpenVINO; włączenie: `feature_classifier.mode: model`.
 Ocena przy treningu: podział według filmu (żaden film naraz w treningu i teście).
+
+## Próba generalna na laptopie demo
+
+```bash
+bash scripts/setup_laptop.sh && bash scripts/demo_check.sh      # raport: outputs/demo_check_<czas>/report.md
+```
+
+System, modele, brak bibliotek treningowych w runtime, smoke test na każdym urządzeniu, FPS sieci
+(CPU/GPU/NPU, FP16/INT8), FPS całego pipeline'u w 1080p dla presetów `cpu` / `demo` / `demo_x264` /
+`demo_npu` (z zapisem wideo i bez) i KPI na oznaczonych nagraniach. `--quick` = krótsze pomiary.
 
 ## Preset na prezentację (laptop Intel)
 

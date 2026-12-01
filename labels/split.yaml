@@ -1,6 +1,22 @@
-# Podział NAGRAŃ: film z listy train (np. źródło negatywów, scripts/extract_frames.py)
-# nigdy nie trafia do testu i odwrotnie.
 test:
-- skrzyzowanie.mp4
+- 7W_P0cf2sDw.mp4
+- PF26L8FEIU8.mp4
+- VoVgi0P6z2k.mp4
+- ZYyXhVjlq5U.mp4
 - nagranie2.mp4
-train: []
+- skrzyzowanie.mp4
+train:
+- 38g7n3o2TYM.mp4
+- 3gex5loSmO4.mp4
+- 4FhheAZ4xSk.mp4
+- 4xGBYX41_AE.mp4
+- 7h_W6YsIAiE.mp4
+- BMNl1NpgzAg.mp4
+- DOy90htuU9w.mp4
+- TlH3YoGhh3c.mp4
+- a_TudWdp6XM.mp4
+- b46uxQq8M5g.mp4
+- kGcTtBCJQj4.mp4
+- kqjR6fp8SrU.mp4
+- qOVbTVjGxpY.mp4
+- sLtJcXppOEc.mp4

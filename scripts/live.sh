@@ -17,6 +17,8 @@ for arg in "${@:2}"; do
     fast) PACE="max" ;;
     A) SETS=() ;;
     C) SETS+=(--set temporal.on_delay_s=0.5) ;;
+    D) SETS+=(--set detector.models.car_model.enabled=true --set cascade.fallback_box.enabled=false
+              --set cascade.veto_enabled=true) ;;   # auto wymagane (latarnie odpadają)
     mask) DRAW=() ;;                        # pokaż zarys maski statycznej (fioletowy)
   esac
 done
