@@ -94,7 +94,9 @@ beacon_a:
   pre_ai:
     decode:
       max_native_width_no_scale: 854  # węższe filmy bez skalowania
-      proc_width: 640       # szersze -> skalowane do tej szerokości (proporcje zachowane)
+      proc_width: 960       # szersze -> skalowane do tej szerokości (proporcje zachowane); było 640 –
+                            # daleki kogut miał 3–4 px. Pomiar scripts/eval_part_a.py (skrzyżowanie): czułość
+                            # 26% -> 46% klatek, 1. kandydat 5.0 -> 4.5 s; z profilem cctv 55% -> 70%, 3.2 -> 2.9 s
       interpolation: "AREA" # swscale; AREA zachowuje małe, jasne diody
       roi_y0: 0.15          # pas analizy: odcina niebo...
       roi_y1: 0.72          # ...i maskę własnego auta

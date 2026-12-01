@@ -58,7 +58,8 @@ def check_sources(class_map: dict) -> list[str]:
         if raw.exists():
             report(f"{source} (raw)", count(raw), read_source_names(raw))
         if remapped.exists():
-            warnings += report(source, count(remapped), target_classes(class_map, cfg))
+            found = report(source, count(remapped), target_classes(class_map, cfg))
+            warnings += [] if cfg.get("negatives") else found
         elif not raw.exists():
             log.info("  %-24s nie pobrane", source)
     return warnings
@@ -73,6 +74,10 @@ def check_merged(class_map: dict) -> list[str]:
             continue
         stats = count(root)
         warnings += report(model, stats, {int(k): v for k, v in names.items()})
+        train = stats.get("train", Counter())
+        if train["zdjęcia"]:
+            share = train["puste"] / train["zdjęcia"]
+            log.info("  %-24s negatywy (zdjęcia bez ramek) w train: %.0f%% (cel 15–20%%)", model, 100 * share)
         warnings += [f"{model}: pusty podzbiór {s}" for s in ("train", "val", "test") if not stats.get(s)]
     return warnings
 

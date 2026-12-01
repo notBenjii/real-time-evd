@@ -30,8 +30,8 @@ def test_lightbar_model_runs_only_on_roi():
     assert {d.class_name for d in detector.detect(frame)} == {"bus"}           # pełna klatka: tylko vehicle
     detector.detect_roi(frame, Box(380, 230, 420, 250))                        # „kogut” na dachu autobusu
     vehicle, lightbar = detector.models
-    assert set(lightbar._queues) == {384}                                      # tylko ROI, własny imgsz
-    assert set(vehicle._queues) == {640, 320}
+    assert {size for size, _ in lightbar._queues} == {384}                     # tylko ROI, własny imgsz
+    assert {size for size, _ in vehicle._queues} == {640, 320}
     assert set(detector.describe()) == {"vehicle_model", "lightbar_model"}
 
 

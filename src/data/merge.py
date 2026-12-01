@@ -86,7 +86,7 @@ def merge_source(source: str, cfg: dict[str, Any], merge_cfg: dict[str, Any], ou
         raise SystemExit(f"Brak {root} – najpierw: python -m src.data.download --source {source} "
                          f"i python -m src.data.remap --source {source}")
     bad_boxes, bad_images = load_bad_boxes(source, bad_dir)
-    repeats = merge_cfg["oversample"].get(cfg["domain"], 1) if cfg["split"] == "train" else 1
+    repeats = cfg.get("oversample", merge_cfg["oversample"].get(cfg["domain"], 1)) if cfg["split"] == "train" else 1
     stats = Counter()
     for label_file in sorted(root.glob("*/labels/*.txt")):
         subset, image = label_file.parent.parent.name, image_for(label_file)
@@ -119,6 +119,9 @@ def merge_model(model: str, class_map: dict[str, Any], out_root: str | Path = "d
         (out / split / "labels").mkdir(parents=True)
     for source, cfg in class_map["sources"].items():
         if cfg["model"] == model and not cfg.get("exclude"):
+            if cfg.get("local") and not (resolve_path(remapped_root) / source).exists():
+                log.info("%s: brak danych lokalnych – pomijam (scripts/extract_frames.py)", source)
+                continue
             stats = merge_source(source, cfg, class_map["merge"], out, remapped_root, bad_dir)
             log.info("%s: %s", source, dict(stats))
     names = {int(k): v for k, v in class_map["models"][model].items()}
