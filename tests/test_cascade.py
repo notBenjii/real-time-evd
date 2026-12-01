@@ -51,7 +51,7 @@ def test_unsure_alarm_only_with_vehicle():
 
 
 def test_yes_with_vehicle_uses_detector_box():
-    d = run([cand(0.9)], [VEHICLE])[0][0]
+    d = run([cand(0.9)], [VEHICLE], **{"confidence.function": "product"})[0][0]
     assert d.alarm and d.vehicle_detected and d.vehicle_box == VEHICLE.box
     assert d.lightbar_box == BEACON
     assert d.confidence == pytest.approx(0.9 * 0.9)
@@ -149,3 +149,13 @@ def test_fallback_only_at_night(light_mode, expected):
     if not expected:
         assert d.reason == "brak pojazdu (fallback niedozwolony)"
     assert run([cand(0.9, extra=extra)], [VEHICLE])[0][0].alarm          # z pojazdem zawsze alarm
+
+
+def test_noisy_or_confidence_combines_evidence():
+    from src.fusion.confidence import ConfidenceParts, compute_confidence
+    params = {**load_config()["confidence"], "function": "noisy_or"}
+    weak = compute_confidence(ConfidenceParts(0.34, 0.5), params)
+    strong = compute_confidence(ConfidenceParts(0.34, 0.5, lightbar_found=True, lightbar_score=0.8), params)
+    product = compute_confidence(ConfidenceParts(0.34, 0.5, lightbar_found=True), {**params, "function": "product"})
+    assert weak > 0.34 and strong > weak and strong > 0.85 > product        # kogut z modelu = wysoka pewność
+    assert 0.0 <= compute_confidence(ConfidenceParts(1.0, 1.0, True, True, 1.0), params) <= 1.0

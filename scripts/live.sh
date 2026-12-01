@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Podgląd na żywo „co system uważa za kogut” – krótkie polecenie zamiast długiej linii.
+#
+# Użycie:  bash scripts/live.sh videos/film.mp4            # wariant B, tempo nagrania
+#          bash scripts/live.sh videos/film.mp4 fast       # jak najszybciej
+#          bash scripts/live.sh videos/film.mp4 A          # wariant A (bez modelu kogutów)
+#          bash scripts/live.sh videos/film.mp4 mask       # z fioletowym zarysem maski (pas maski auta, OSD)
+# W oknie: spacja = pauza, q = wyjście. Kolory: czerwony = alarm, żółty = odrzucony (powód w podpisie),
+#          szary = odrzucony po cechach migania, turkusowy = model kogutów.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+VIDEO="${1:?podaj film, np. videos/PF26L8FEIU8.mp4}"
+PACE="realtime"; SETS=(--set detector.models.lightbar_model.enabled=true --set cascade.require_lightbar=true)
+DRAW=(--set output.draw.show_mask=false)   # bez fioletowego zarysu maski (dolny pas kadru nadal pomijany)
+for arg in "${@:2}"; do
+  case "$arg" in
+    fast) PACE="max" ;;
+    A) SETS=() ;;
+    C) SETS+=(--set temporal.on_delay_s=0.5) ;;
+    mask) DRAW=() ;;                        # pokaż zarys maski statycznej (fioletowy)
+  esac
+done
+.venv/bin/python -m src.pipeline.run_video "$VIDEO" --mode live --pace "$PACE" --explain "${SETS[@]}" "${DRAW[@]}" 2>&1 | grep -v "objc\["

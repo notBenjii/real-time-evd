@@ -421,7 +421,13 @@ cascade:
 
 # --- Confidence końcowy -------------------------------------------------------
 confidence:
-  function: "product"       # nazwa funkcji z src/fusion/confidence.py
+  function: "noisy_or"      # nazwa funkcji z src/fusion/confidence.py: noisy_or / product / feature_only
+                            # (product: mediana pewności na karetce 0.29, noisy_or: 0.85 – te same alarmy)
+  noisy_or_weights:         # noisy_or: waga każdego dowodu (0–1) w 1 - (1-a)(1-b)(1-c)…
+    flicker: 0.9            # pewność migania (klasyfikator cech na wyniku części A)
+    vehicle: 0.6            # pewność YOLO pojazdu (COCO „car” to słabszy dowód niż kogut)
+    lightbar: 1.0           # pewność modelu koguta – najmocniejszy dowód
+    siren: 0.5              # syrena z audio
   fallback_confidence_mult: 0.7   # zamiast pewności YOLO, gdy pojazdu nie wykryto
   lightbar_bonus: 0.1       # + gdy wykryto klasę z roli lightbar
   audio_bonus: 0.1          # + gdy audio słyszy syrenę
