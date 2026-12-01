@@ -97,6 +97,7 @@ def test_end_to_end_with_part_a(tmp_path):
     summary = process_video(video, CFG, output_dir=tmp_path / "out", overrides={"output.write_video": False})
     rows = [json.loads(line) for line in summary.jsonl_path.read_text().splitlines()]
     active = [r["timestamp_s"] for r in rows if r["emergency_active"]]
-    assert len(rows) == 180 and 2.0 <= active[0] <= 2.8          # Pre-AI potrzebuje chwili na analizę migania
+    # Pre-AI potrzebuje chwili na analizę migania (po przebudowie części A z 2026-12-01: ~0,87 s)
+    assert len(rows) == 180 and 2.0 <= active[0] <= 3.0
     assert active[-1] < 5.0 + CFG["temporal"]["off_delay_s"] + 0.1
     assert summary.stats["beacon_source"].endswith("PreAIBeaconSource")

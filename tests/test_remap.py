@@ -70,7 +70,8 @@ def test_project_class_map_is_consistent():
     for name, cfg in class_map["sources"].items():
         targets = set(class_map["models"][cfg["model"]].values())
         assert set((cfg.get("map") or {}).values()) <= targets, name
-        assert cfg["split"] in ("train", "test") and "roboflow" in cfg and "domain" in cfg, name
+        assert cfg["split"] in ("train", "test") and "domain" in cfg, name
+        assert "roboflow" in cfg or cfg.get("local"), name
 
 
 def test_polygon_labels_become_boxes():

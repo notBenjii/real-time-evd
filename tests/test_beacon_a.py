@@ -165,7 +165,8 @@ def test_process_bgr_keeps_frame_and_checks_size():
 
 def test_process_bgr_scales_wide_frames():
     pipe = PreAIPipeline(1280, 720, FPS, PRE)
-    assert pipe.scaled and (pipe.proc_w, pipe.proc_h) == (PRE.proc_width, 360)
+    expected_h = int(720 * PRE.proc_width / 1280) // 2 * 2         # proporcjonalnie, parzyście
+    assert pipe.scaled and (pipe.proc_w, pipe.proc_h) == (PRE.proc_width, expected_h)
     probs = [pipe.process_bgr(cv2.resize(scene(i / FPS, "strobe"), (1280, 720)), i) for i in range(int(2 * FPS))]
     assert max(p for p in probs if p is not None) >= PRE.prob_threshold
 
