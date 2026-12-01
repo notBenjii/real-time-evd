@@ -54,6 +54,12 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   skompilowanych modeli (`detector.cache_dir`); dla kogutów na znanym pojeździe na wycinku liczy
   już tylko `lightbar_model` (bez YOLO pojazdów)
 
+- ✅ Halucynacje `siren_vehicle` (pojazd na drodze z maską auta, ścianie, trawniku; ramka = cały wycinek)
+  dawały fałszywe alarmy z ramką na pół kadru. Teraz w dzień / o zmierzchu `siren_vehicle` musi potwierdzić
+  COCO (`match.confirm_*`: IoU albo częściowa widoczność, raz na epizod); w nocy (poświata stroboskopów,
+  COCO nie widzi pojazdu) decyduje specjalista. 5 nagrań: usunięte 4 dzienne halucynacje, nocna karetka
+  i nocny radiowóz zostają.
+
 ## Modele (DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - ✅ Wytrenowane i w GitHub Releases (`models-2026-12-01`, `bash scripts/get_models.sh`):
   `lightbar_model` → `lightbar` (test mAP50 0,79; tylko ciasne wycinki ROI, imgsz 384),

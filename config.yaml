@@ -488,6 +488,23 @@ match:
   margin_above_frac: 0.25   # ...albo nad nią, maks. 25% wysokości pojazdu
   margin_side_frac: 0.05    # tolerancja w poziomie (ułamek szerokości)
   lightbar_margin_frac: 0.5 # plama pasuje do wykrytego koguta także z poświatą (ułamek rozmiaru plamy)
+  # Potwierdzanie modelu specjalistycznego modelem ogólnym: siren_vehicle (mało danych, mało negatywów)
+  # halucynuje „pojazd” na drodze z maską auta, trawniku, fragmencie ściany. Liczy się jako pojazd
+  # TYLKO, gdy COCO (car_model, trenowany na ogromnym zbiorze) widzi w tym miejscu auto/autobus/
+  # ciężarówkę o podobnym zasięgu. [] = bez potwierdzania (każda klasa z roli vehicle wystarcza).
+  confirm_classes: [siren_vehicle]
+  confirm_with: [car, bus, truck]
+  confirm_iou: 0.3          # ten sam pojazd: IoU ramek obu modeli >= tyle, ALBO (częściowa widoczność,
+  confirm_inside_frac: 0.6  # np. noc: COCO widzi tylko oświetloną dolną część) ramka COCO w >= 60%
+  confirm_min_area_ratio: 0.15  # wewnątrz ramki specjalisty i >= 15% jej pola (noc: ~25%; halucynacja
+                            # na pół kadru z przypadkowym autem w środku: 0.4–5%)
+  confirm_light_modes: [day, dusk]  # potwierdzamy tylko, gdy model ogólny MOŻE pojazd zobaczyć: w nocy, w poświacie
+                            # stroboskopów COCO nie widzi pojazdu (radiowóz vSa-U9HB9Tw 1:47, karetka 2:38),
+                            # a specjalistę uczono na nocnych zdjęciach; halucynacje siren_vehicle były w dzień.
+                            # Tryb z części A (light_mode); brak trybu = potwierdzamy
+  confirm_memory_s: 1.0     # potwierdzony pojazd pod danym kogutem pamiętany (raz na epizod): kolejne
+                            # siren_vehicle o tym samym zasięgu (IoU >= confirm_iou) bez potwierdzenia;
+                            # pamięć wygasa po tylu sekundach bez dopasowania
 
 # --- Kaskada decyzyjna ---------------------------------------------------------
 cascade:
