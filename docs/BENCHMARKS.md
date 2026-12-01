@@ -44,15 +44,30 @@ albo 3 (z wideo) przebiegów. Film: `synthetic.mp4` przeskalowany do 1920x1080.
 
 \* duży rozrzut między przebiegami (np. `cpu` z wideo: 30–40 FPS).
 
+## 3. Zapis wideo w osobnym wątku (A/B na tym samym `main`, z wideo, mediana z 5)
+
+Od tej zmiany `VideoWriter` tylko wkłada klatkę do kolejki (`output.video_queue_size`),
+konwersję kolorów i kodowanie (`h264_qsv`) robi wątek w tle. Pre-AI w wersji z PR #9.
+
+| wariant | zapis synchroniczny | wątek zapisu | zmiana |
+|---|---|---|---|
+| bez ścieżki „pojazd najpierw” | 43.8 | 46.0 | +5% |
+| pełna klatka na CPU (async) | 41.3 | 65.8 | **+59%** |
+| pełna klatka na iGPU | 45.6 | 70.4 | **+54%** |
+
+Czekanie pętli na zapis: 9–10.5 -> 0.9–1.2 ms/klatkę. Wątek kodera dzieli jednak rdzenie z resztą:
+czas części A rośnie z ~4.4 do ~8 ms, dekodowania z ~0.13 do ~2.6 ms (konwersja BGR -> NV12
+kosztuje ~3.8 ms/klatkę 1080p na CPU; konwersja przez OpenCV była tylko ~0.5 ms szybsza i dawała
+inne kolory – odrzucona). Czas pracy wątku kodera: `stats.json -> video_encode_thread_ms_per_frame`.
+
 ## Wnioski
 
 1. **Konfiguracja na demo:** `detector.models.vehicle_model.device_full: GPU` (+ INT8 po
    weryfikacji dokładności). Ścieżka „pojazd najpierw” na iGPU kosztuje wtedy praktycznie 0 FPS
    (214 wobec 213 bez niej), a na CPU ~20–35%.
-2. **Wąskie gardło to zapis wideo**, nie sieć: kodowanie 9–14 ms/klatkę, czyli ~3–4x mniej FPS
-   z wideo niż bez. `VideoWriter.write()` koduje synchronicznie w głównej pętli (konwersja
-   BGR -> format kodera na CPU + koder), a specyfikacja (pkt 11) zakłada osobny wątek zapisu.
-   Przeniesienie kodowania do wątku z kolejką to największy możliwy zysk FPS z wideo.
+2. **Wąskim gardłem był zapis wideo**, nie sieć (9–14 ms/klatkę w głównej pętli). Po przeniesieniu
+   kodowania do osobnego wątku (sekcja 3): +54–59% FPS z wideo. Dalsze rezerwy: konwersja
+   kolorów na GPU (np. VA-API/QSV z wejściem BGRx) – dopiero na laptopie demo.
 3. Na CPU wszystko (część A, sieć async, koder) walczy o te same rdzenie – stąd rozrzut wyników;
    odciążenie CPU (iGPU dla sieci, sprzętowy koder w osobnym wątku) stabilizuje FPS.
 4. Do powtórzenia po podmianie modelu i na laptopie demo (Ubuntu, VA-API, NPU).
