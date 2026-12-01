@@ -71,7 +71,10 @@ def track_to_candidate(track: LightTrack, frame_id: int, w: int, h: int, fps: fl
     """Jeden tor światła Pre-AI -> nasz kandydat (ramka w pikselach klatki roboczej)."""
     box = Box.from_center(track.cx_norm * w, track.cy_norm * h, track.w_norm * w, track.h_norm * h).clip(w, h)
     features = BeaconFeatures(
-        flicker_score=track.spectral_purity, frequency_hz=track.hz if track.hz > 0 else None,
+        # Czystość widma = 0 przy fft_hz = 0 znaczy „widmo jeszcze nieliczone” (za mało próbek),
+        # a nie „światło nie miga” – wtedy brak cechy (inaczej reguła swiatlo_stopu tnie młody kogut).
+        flicker_score=track.spectral_purity if track.fft_hz > 0 else None,
+        frequency_hz=track.hz if track.hz > 0 else None,
         color=track.color, brightness=track.halo_value / 255.0, blob_area=box.area,
         duration_s=track.age_frames / fps if fps else None,
         extra={**{f.name: getattr(track, f.name) for f in fields(LightTrack)
