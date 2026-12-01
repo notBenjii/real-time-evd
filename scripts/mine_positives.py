@@ -14,7 +14,8 @@ Krok 2 – przegląd: w Finderze USUŃ z review/ wycinki, na których NIE MA kog
   albo ramka w ogóle nie trafia w kogut (światła stopu, latarnie, odbicia).
 Krok 3 – zastosuj:
   python scripts/mine_positives.py apply
-  -> datasets/raw/video_positives/lightbar_crops  (make_roi_dataset dokłada je do treningu lightbar)
+  -> datasets/raw/video_positives/lightbar_crops/{train,val}  (make_roi_dataset dokłada je do zbioru
+     lightbar; --val-films: całe filmy tylko do walidacji = kontrola przeuczenia)
 Potem: bash scripts/retrain.sh lightbar --finetune
 Filmy testowe (labels/split.yaml -> test) są zawsze pomijane.
 """
@@ -47,6 +48,7 @@ WORK_DIR = "datasets/raw/video_positives"
 LIGHTBAR_OUT = "datasets/raw/video_positives/lightbar_crops"
 # Stary model koguta (przed trudnymi negatywami) – widzi rozmyte koguty z filmów lepiej niż nowy.
 HINT_MODEL = "runs/lightbar/20261201-145607/weights/best.pt"
+VAL_FILMS = "8Zyuo4PMsFg"   # cały film tylko do walidacji (kontrola przeuczenia)
 MODEL_COLOR, BLOB_COLOR = (0, 220, 0), (0, 140, 255)
 
 
@@ -193,8 +195,12 @@ def collect(runs: list[Path], per_film: int, min_gap_s: float, per_frame: int, m
         subprocess.run(["open", str(out / "review")], check=False)
 
 
-def apply() -> None:
-    """Krok 3: wycinki, które przetrwały przegląd -> datasets/raw/video_positives/lightbar_crops."""
+def apply(val_films: list[str]) -> None:
+    """Krok 3: wycinki po przeglądzie -> lightbar_crops/train, a filmy z val_films -> lightbar_crops/val.
+
+    Cały film w walidacji (nie losowe wycinki): sąsiednie klatki tego samego wozu są prawie identyczne,
+    więc losowy podział zawyżałby wynik. Film, którego model nie widział, mierzy, czy nauczył się
+    koguta „w ogóle”, a nie tych konkretnych wozów (przeuczenie)."""
     out = resolve_path(WORK_DIR)
     kept = sorted(f.stem for f in (out / "review").glob("*.jpg"))
     total = len(list((out / "crops").glob("*.jpg")))
@@ -202,15 +208,19 @@ def apply() -> None:
         raise SystemExit(f"Nic nie zostało w {out / 'review'} – najpierw krok collect.")
     dst = resolve_path(LIGHTBAR_OUT)
     shutil.rmtree(dst, ignore_errors=True)
-    (dst / "images").mkdir(parents=True)
-    (dst / "labels").mkdir(parents=True)
+    counts = {"train": 0, "val": 0}
     for stem in kept:
-        shutil.copy2(out / "crops" / f"{stem}.jpg", dst / "images" / f"{stem}.jpg")
-        shutil.copy2(out / "crops" / f"{stem}.txt", dst / "labels" / f"{stem}.txt")
+        split = "val" if stem.split("__f")[0] in val_films else "train"
+        for sub, ext in (("images", ".jpg"), ("labels", ".txt")):
+            (dst / split / sub).mkdir(parents=True, exist_ok=True)
+            shutil.copy2(out / "crops" / f"{stem}{ext}", dst / split / sub / f"{stem}{ext}")
+        counts[split] += 1
     films = sorted({s.split("__f")[0] for s in kept})
-    log.info("Koguty z filmów: %d z %d (odrzucone w przeglądzie: %d), filmy: %s",
-             len(kept), total, total - len(kept), ", ".join(films))
-    log.info("Dalej: bash scripts/retrain.sh lightbar --finetune")
+    log.info("Koguty z filmów: %d z %d (odrzucone w przeglądzie: %d) – trening %d, walidacja %d (%s)",
+             len(kept), total, total - len(kept), counts["train"], counts["val"], ", ".join(val_films) or "-")
+    log.info("Filmy: %s", ", ".join(films))
+    if counts["val"] == 0:
+        log.warning("Walidacja bez wycinków z filmów – nie zmierzysz przeuczenia (--val-films)")
 
 
 def main() -> None:
@@ -224,13 +234,15 @@ def main() -> None:
     c.add_argument("--per-frame", type=int, default=2, help="najwyżej tyle plam z jednej klatki")
     c.add_argument("--hint-model", default=HINT_MODEL, help="best.pt do podpowiedzi ramek ('' = same plamy)")
     c.add_argument("--hint-conf", type=float, default=0.02, help="próg podpowiedzi (nisko – i tak przeglądasz)")
-    sub.add_parser("apply", help="przejrzane koguty -> zbiór treningowy")
+    a = sub.add_parser("apply", help="przejrzane koguty -> zbiór treningowy (+ walidacja z całego filmu)")
+    a.add_argument("--val-films", default=VAL_FILMS,
+                   help="filmy (bez .mp4, po przecinku) tylko do walidacji; '' = żaden")
     args = parser.parse_args()
     if args.cmd == "collect":
         collect([resolve_path(r) for r in args.runs], args.per_film, args.min_gap_s, args.per_frame,
                 args.hint_model, args.hint_conf)
     else:
-        apply()
+        apply([f for f in args.val_films.split(",") if f])
 
 
 if __name__ == "__main__":

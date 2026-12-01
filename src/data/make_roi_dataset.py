@@ -107,6 +107,18 @@ def add_mined(src: Path, dst: Path, prefix: str, repeat: int = 1) -> int:
     return len(images) * repeat
 
 
+def add_video_positives(src: Path, dst: Path, p: dict[str, Any], counts: dict[str, int]) -> dict[str, int]:
+    """Koguty z naszych filmów (scripts/mine_positives.py): train (powielone) i val (całe filmy, których
+    model nie widzi). Dodatkowo dst/val_dashcam – sama walidacja z filmów (scripts/val_dashcam.py)."""
+    result = dict(counts)
+    result["train"] += add_mined(src / "train", dst / "train", "vidpos", p.get("video_positives_repeat", 1))
+    result["val"] += add_mined(src / "val", dst / "val", "vidpos")
+    for sub in ("images", "labels"):
+        (dst / "val_dashcam" / sub).mkdir(parents=True, exist_ok=True)
+    result["val_dashcam"] = add_mined(src / "val", dst / "val_dashcam", "vidpos")
+    return result
+
+
 def make_roi_dataset(src: Path, dst: Path, config: dict[str, Any]) -> dict[str, int]:
     """Buduje dst/{train,val,test} z wycinków; zwraca liczbę wycinków per podzbiór."""
     p = config["train"]["lightbar"]["roi_dataset"]
@@ -133,8 +145,7 @@ def make_roi_dataset(src: Path, dst: Path, config: dict[str, Any]) -> dict[str, 
     if p.get("hard_negatives"):
         counts["train"] += add_mined(resolve_path(p["hard_negatives"]), dst / "train", "hardneg")
     if p.get("video_positives"):
-        counts["train"] += add_mined(resolve_path(p["video_positives"]), dst / "train", "vidpos",
-                                     p.get("video_positives_repeat", 1))
+        counts.update(add_video_positives(resolve_path(p["video_positives"]), dst, p, counts))
     data = {"path": str(dst), "train": "train/images", "val": "val/images", "test": "test/images",
             "names": {0: "lightbar"}}
     (dst / "data.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
