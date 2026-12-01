@@ -1,0 +1,256 @@
+# =============================================================================
+# real-time-evd – WSZYSTKIE parametry pipeline'u.
+# Zasady: czasy zawsze w SEKUNDACH (przeliczane na klatki wg FPS filmu),
+# ramki zawsze w pikselach [x_min, y_min, x_max, y_max].
+# Kod nigdy nie zakłada numerów klas – tylko nazwy i role z sekcji `classes`.
+# =============================================================================
+
+# --- Wideo: rozdzielczość robocza i dekodowanie --------------------------------
+video:
+  work_width: 1920          # klatka robocza = min(oryginał, to), proporcje zachowane,
+  work_height: 1080         # NIGDY nie powiększamy całej klatki (4K -> 1080p, 360p zostaje 360p)
+  reference_height: 1080    # progi przestrzenne w [px] w configu są podane dla 1080p
+                            # i skalowane do wysokości klatki roboczej funkcją px()
+  decode: "auto"            # auto (sprzętowe, jeśli się da) / hw (wymuś, z ostrzeżeniem) / sw
+  hw_device: "auto"         # auto / vaapi (Intel, Linux) / videotoolbox (Mac) / qsv
+  ffmpeg_fallback: true     # gdy PyAV nie ma sprzętowego dekodera: systemowy ffmpeg -hwaccel przez pipe
+  queue_size: 3             # dekodowanie w osobnym wątku, max tyle klatek w kolejce
+  low_fps_threshold: 20     # poniżej: częstotliwość migania mało wiarygodna (ostrzeżenie)
+
+# --- Maska statyczna (kamery samochodowe): obszary, których nie analizujemy ---------
+static_mask:
+  enabled: true
+  bottom_fraction: 0.08     # dolny pas kadru (maska auta, deska) – ułamek wysokości
+  rects: []                 # dodatkowe prostokąty [x0, y0, x1, y1] jako ułamki kadru (0–1)
+  auto_osd:                 # automatyczne wykrywanie OSD (data/godzina/prędkość)
+    enabled: true
+    max_analysis_s: 5.0     # najdłużej tyle sekund od początku filmu
+    sample_every_s: 0.2     # co ile analizujemy klatkę
+    min_moving_samples: 10  # tyle próbek z ruchem sceny wystarczy do decyzji
+    analysis_height: 270    # analiza na zmniejszonej klatce
+    static_diff: 8          # zmiana jasności poniżej = piksel nieruchomy
+    min_scene_motion: 0.05  # min. ułamek zmienionych pikseli, by próbka się liczyła (auto jedzie)
+    edge_threshold: 60      # siła krawędzi (Laplasjan) typowa dla tekstu OSD
+    min_edge_ratio: 0.6     # piksel jest krawędzią w >= 60% próbek
+    min_stable_ratio: 0.9   # ...i nieruchomy w >= 90% próbek
+    border_fraction: 0.3    # OSD szukamy tylko w górnych/dolnych 30% kadru
+    min_area_fraction: 0.0005
+    max_area_fraction: 0.08 # większe bloki to nie OSD
+    margin_fraction: 0.15   # zapas wokół bloku tekstu
+
+# --- Skąd biorą się kandydaci (część A) --------------------------------------
+beacon:
+  # "moduł:Klasa" implementująca BeaconSource. Część A podmienia tylko ten wpis,
+  # np. "src.beacon_a.flicker:FlickerBeaconSource".
+  source: "src.interface.mock_beacon:MockBeaconSource"
+
+# Parametry atrapy części A (src/interface/mock_beacon.py)
+beacon_mock:
+  min_value: 200            # minimalna jasność V (HSV, 0–255) piksela światła
+  min_saturation: 120       # minimalne nasycenie S – odcina białe latarnie/niebo
+  min_blob_area_px: 270     # [px² przy 1080p] mniejsze plamy to szum
+  max_blob_area_frac: 0.05  # większe plamy (ułamek klatki) to np. odbicia słońca
+  max_candidates: 10        # ile najlepszych kandydatów zwracamy na klatkę
+  morph_kernel_px: 15       # [px przy 1080p] domknięcie morfologiczne, łączy fragmenty koguta
+  track_center_dist_frac: 1.0   # tracker plam: max odległość środków (x przekątna plamy)
+  max_off_s: 0.6            # tor żyje tyle bez plamy (faza „zgaszony” migania)
+  history_s: 2.0            # okno liczenia zapaleń
+  min_onsets: 2             # kandydat dopiero od 2. zapalenia (stałe światła odpadają)
+  score_onsets: 3           # tyle zapaleń w oknie = score 1
+
+# --- Role klas -------------------------------------------------------------------
+# Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
+# DOMYŚLNY wariant docelowy: dwa modele jednoklasowe (patrz detector.models):
+#   vehicle: [siren_vehicle]   lightbar: [lightbar]   suppress: []
+# TERAZ (tymczasowo, dopóki nie ma naszego modelu pojazdów): COCO car/bus/truck + traffic_light.
+classes:
+  roles:
+    vehicle: [car, bus, truck]   # dają box_2d pojazdu
+    lightbar: [lightbar]         # dają lightbar_box_2d (z lightbar_model, gdy włączony)
+    suppress: [traffic_light]    # kandydat w takiej ramce = odrzucony
+
+# --- Detektory YOLO (OpenVINO) – niezależne modele ----------------------------------
+# Każdy model: własny plik, urządzenie, progi, rozmiar wejścia i wycinek wokół koguta.
+#   imgsz_full: null  -> model NIE działa na pełnej klatce (tylko na wycinkach ROI)
+#   imgsz_roi:  null  -> model NIE działa na wycinkach
+# Zmiana wariantu = tylko ten plik (np. wspólny model 2-klasowy: jeden wpis z names {0:…, 1:…}).
+detector:
+  num_requests: 4           # równoległe żądania w AsyncInferQueue (na model)
+  performance_hint: "LATENCY"   # LATENCY / THROUGHPUT
+  verify_interval_s: 0.5    # wynik YOLO dla danego tracka ważny przez tyle sekund
+  models:
+    vehicle_model:          # pojazd z kogutem
+      enabled: true
+      # DOCELOWO: model_xml: "models/vehicle/vehicle_fp16/best.xml", num_model_classes: 1,
+      #           names: {0: siren_vehicle}
+      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
+      num_model_classes: 80 # ile klas ma model (sprawdzane przy starcie i w check_env)
+      names: {2: car, 5: bus, 7: truck, 9: traffic_light}   # id spoza listy są ignorowane
+      device: "CPU"         # CPU / GPU / NPU / AUTO
+      conf_threshold: 0.25
+      nms_iou_threshold: 0.45
+      imgsz_full: 640
+      imgsz_roi: 320
+      roi:                  # wycinek wokół koguta, w wielokrotnościach jego rozmiaru
+        min_roi_fraction: 0.15  # nie mniejszy niż 15% wysokości klatki; mały wycinek jest
+                                # POWIĘKSZANY do imgsz_roi (tylko wycinek, nie klatka)
+        expand_left: 3.0
+        expand_right: 3.0
+        expand_up: 1.0
+        expand_down: 6.0    # pojazd jest POD kogutem
+    lightbar_model:         # sam kogut (włączony LUB wyłączony) – TYLKO na wycinkach ROI
+      enabled: false        # włącz po wytrenowaniu (python -m src.train.train --model lightbar)
+      model_xml: "models/lightbar/lightbar_fp16/best.xml"
+      num_model_classes: 1
+      names: {0: lightbar}
+      device: "CPU"
+      conf_threshold: 0.3
+      nms_iou_threshold: 0.45
+      imgsz_full: null
+      imgsz_roi: 384        # taki sam jak przy treningu na wycinkach (train.lightbar.imgsz)
+      roi:                  # ciasny wycinek wokół koguta
+        min_roi_fraction: 0.06
+        expand_left: 1.5
+        expand_right: 1.5
+        expand_up: 1.5
+        expand_down: 1.5
+
+# --- Tracker IoU --------------------------------------------------------------
+tracker:
+  iou_threshold: 0.2        # minimalne IoU, żeby uznać to samo
+  center_dist_frac: 1.5     # albo środki bliżej niż 1.5x przekątna (małe plamy)
+  max_age_s: 0.7            # track bez dopasowania dłużej niż tyle znika
+
+# --- Klasyfikator cech (strefy NO / UNSURE / YES) ----------------------------
+feature_classifier:
+  mode: "rules"             # "rules" (reguły poniżej) lub "model" (ONNX/OpenVINO)
+  model_xml: "models/feature_classifier/feature_classifier.xml"
+  low: 0.3                  # score < low  -> NO
+  high: 0.8                 # score >= high -> YES, pomiędzy -> UNSURE
+  led_filter:               # LED-y / PWM (reklamy, światła dzienne, wyświetlacze) – po weryfikacji YOLO
+    enabled: true           # działa, gdy przy plamie NIE ma koguta (rola lightbar) ORAZ:
+    low_in_vehicle_frac: 0.5  # plama w dolnej połowie ramki pojazdu, LUB
+    min_pwm_hz: 10.0        # bardzo szybkie miganie (tylko gdy mierzalne przy danym FPS), LUB
+    max_regularity: 0.4     # nieregularne miganie (flicker_score poniżej)
+    factor: 0.3             # mnożnik score; 0 = od razu odrzucenie
+  low_fps_regularity_weight: 0.5   # przy FPS < video.low_fps_threshold: waga regularności migania
+                                   # (flicker_score) zamiast niewiarygodnej częstotliwości
+  # Reguły: każda mnoży score przez `factor`, jeśli WSZYSTKIE warunki są spełnione.
+  # Brak cechy (None) = reguła pomijana. Pozycja y_frac: 0 = góra klatki, 1 = dół.
+  rules:
+    - name: "kierunkowskaz"
+      color: [amber]
+      frequency_hz: [1.0, 2.2]
+      min_y_frac: 0.55
+      factor: 0.3
+    - name: "swiatlo_stopu"
+      color: [red]
+      max_flicker_score: 0.2
+      factor: 0.4
+    - name: "typowy_kogut"
+      color: [blue, red, amber, white]
+      frequency_hz: [2.0, 8.0]
+      factor: 1.3
+
+# --- Dopasowanie kandydat <-> pojazd ------------------------------------------
+match:
+  top_fraction: 0.4         # kandydat musi leżeć w górnych 40% ramki pojazdu
+  margin_above_frac: 0.25   # ...albo nad nią, maks. 25% wysokości pojazdu
+  margin_side_frac: 0.05    # tolerancja w poziomie (ułamek szerokości)
+  lightbar_margin_frac: 0.5 # plama pasuje do wykrytego koguta także z poświatą (ułamek rozmiaru plamy)
+
+# --- Kaskada decyzyjna ---------------------------------------------------------
+cascade:
+  verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
+  require_lightbar: false   # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
+  veto_enabled: false       # YOLO może odrzucić YES, gdy wyraźnie nie ma pojazdu
+  fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
+    enabled: true
+    width_mult: 4.0         # szerokość pojazdu = 4x szerokość koguta
+    height_mult: 5.0        # wysokość = 5x szerokość koguta (kogut płaski)
+
+# --- Confidence końcowy -------------------------------------------------------
+confidence:
+  function: "product"       # nazwa funkcji z src/fusion/confidence.py
+  fallback_confidence_mult: 0.7   # zamiast pewności YOLO, gdy pojazdu nie wykryto
+  lightbar_bonus: 0.1       # + gdy wykryto klasę z roli lightbar
+  audio_bonus: 0.1          # + gdy audio słyszy syrenę
+
+# --- Wygładzanie w czasie (histereza per track) --------------------------------
+temporal:
+  on_delay_s: 0.1           # tyle potwierdzeń z rzędu, by włączyć alarm (MAŁE!)
+  off_delay_s: 1.0          # tyle bez potwierdzenia, by wyłączyć (kogut ma przerwy)
+  lightbar_memory_s: 0.5    # lightbar_box = suma ramek migających świateł z tego okna
+  group_iou: 0.3            # plamy z pojazdami o takim IoU = jeden pojazd w wyniku
+
+# --- Audio (opcjonalnie) ------------------------------------------------------
+audio:
+  enabled: false
+  model_xml: "models/yamnet/yamnet.xml"
+  window_s: 1.0
+  siren_threshold: 0.5
+  low_delta: 0.1            # o tyle obniżamy próg `low`, gdy słychać syrenę
+  high_delta: 0.15          # o tyle obniżamy próg `high`
+
+# --- Wyjście ------------------------------------------------------------------
+output:
+  dir: "outputs"
+  write_video: true
+  video_codecs:             # próbowane po kolei; pierwszy działający wygrywa
+    - h264_videotoolbox     # Mac (sprzętowy)
+    - h264_qsv              # Intel Quick Sync (jeśli PyAV go ma)
+    - libx264               # programowy – zawsze dostępny
+  video_preset: "veryfast"  # dla libx264
+  crf: 23                   # dla libx264
+  hw_bitrate: 8000000       # dla koderów sprzętowych [bit/s]
+  fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
+  jsonl_buffer_lines: 200
+  draw:
+    show_candidates: true
+    show_rejected: false
+    show_mask: true         # zarys maski statycznej (OSD, maska auta)
+    alarm_banner: true      # duży napis EMERGENCY przy alarmie
+    show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
+    colors:                 # BGR per rola
+      vehicle: [0, 200, 0]
+      alarm: [0, 0, 255]
+      lightbar: [0, 200, 255]
+      suppress: [200, 200, 200]
+      candidate: [255, 150, 0]
+      mask: [255, 0, 255]
+
+# --- Ścieżki --------------------------------------------------------------------
+paths:
+  videos: "videos"
+  labels: "labels"
+  models: "models"
+
+# --- Trening (tylko Mac; runtime tego nie czyta) ------------------------------------
+train:
+  device: "mps"
+  trial_epochs: 3           # --trial: próbny przebieg z pomiarem czasu epoki
+  common:                   # parametry Ultralytics wspólne dla obu modeli
+    epochs: 60
+    batch: 16
+    patience: 15
+    fliplr: 0.5
+    mosaic: 1.0
+    workers: 4
+  vehicle:
+    data: "datasets/vehicle/data.yaml"
+    weights: "models/yolo11n.pt"   # start od wag COCO; przy dotrenowaniu: nasze best.pt
+    imgsz: 640              # nie mniej – koguty i dalekie pojazdy są małe
+    project: "runs/vehicle"
+  lightbar:
+    data: "datasets/lightbar_roi/data.yaml"   # wycinki wokół kogutów (src/data/make_roi_dataset.py)
+    source_data: "datasets/lightbar"           # pełne zdjęcia, z których robimy wycinki
+    weights: "models/yolo11n.pt"
+    imgsz: 384              # = detector.models.lightbar_model.imgsz_roi
+    project: "runs/lightbar"
+    roi_dataset:            # wycinki symulują wycinki z runtime (detector.models.lightbar_model.roi)
+      crops_per_box: 3
+      blob_scale: [0.3, 1.0]    # migająca plama = fragment koguta (ułamek jego szerokości)
+      shift_frac: 0.3           # losowe przesunięcie plamy względem koguta
+      negatives_per_image: 1    # wycinki bez koguta (tło)
+      min_visible: 0.4          # ramka w wycinku, jeśli widać >= 40% jej pola
+      seed: 0

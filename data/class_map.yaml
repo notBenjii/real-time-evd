@@ -1,0 +1,97 @@
+# =============================================================================
+# Mapowanie klas zbiorów źródłowych (Roboflow Universe, format YOLOv11) na NASZE klasy.
+#
+# Dwa modele JEDNOKLASOWE (każde źródło ma oznaczoną tylko jedną z naszych klas – wspólny
+# model 2-klasowy uczyłby się, że brakująca klasa to tło):
+#   vehicle  -> siren_vehicle   (models/vehicle,  pełna klatka)
+#   lightbar -> lightbar        (models/lightbar, tylko wycinki ROI)
+#
+# Dla KAŻDEGO źródła jawnie:
+#   model: vehicle | lightbar        split: train | test
+#   map:   klasa_źródłowa -> nasza klasa
+#   drop:  klasy usuwane (ramka znika, obiekt zostaje na zdjęciu jako tło)
+#   drop_with_warning: jak drop, ale z ostrzeżeniem i liczbą ramek (DO SPRAWDZENIA w audycie)
+#   drop_others: true   -> wszystkie klasy spoza `map` usuwane (bez wypisywania ich nazw)
+#   keep_only_images_with: [klasy] -> zostają tylko zdjęcia z >= 1 taką ramką
+#   exclude: true       -> całe źródło pominięte (z komentarzem dlaczego)
+# Klasa nieopisana = BŁĄD (python -m src.data.remap).
+#
+# REGUŁA ETYKIET:
+#   siren_vehicle – TYLKO pojazd z WIDOCZNYM kogutem/belką (typ pojazdu bez znaczenia);
+#                   pojazd bez widocznego koguta -> ramka do usunięcia w audycie (data/bad_boxes/).
+#   lightbar      – kogut/belka WŁĄCZONY LUB WYŁĄCZONY (ta sama klasa; miganie ocenia część A).
+#
+# `version: null` = DO USTALENIA przed pobraniem (python -m src.data.download --info).
+# =============================================================================
+
+models:
+  vehicle: {0: siren_vehicle}
+  lightbar: {0: lightbar}
+
+merge:
+  oversample:               # powtórzenia zdjęć wg domeny źródła (klatki z kamer samochodowych mają priorytet)
+    dashcam: 3
+    web: 1
+  val_from: "valid"         # walidacja = podzbiór „valid” źródeł treningowych (Roboflow)
+  dedup_max_distance: 6     # pHash: odległość Hamminga <= tyle = prawie identyczne (scripts/dedup.py)
+  bad_box_policy: "drop_box"  # zła ramka z audytu: drop_box (usuń ramkę) / drop_image (usuń zdjęcie)
+
+sources:
+  night_vehicles:
+    roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: null}
+    domain: web
+    model: vehicle
+    split: train
+    map:
+      AMBULANCE: siren_vehicle
+      Ambulance: siren_vehicle
+      ambulance_flashing: siren_vehicle
+      ambulance_on: siren_vehicle
+      ambulancias: siren_vehicle
+      emergency-vehicle: siren_vehicle
+      Firetruck-light-on: siren_vehicle
+      firetruck_flashing: siren_vehicle
+      firetruck_off: siren_vehicle      # kogut wyłączony, ale widoczny -> nadal siren_vehicle
+      firetruck_on: siren_vehicle
+    drop: [car, rickshaw, Not Emer]
+    drop_with_warning: [Emer]           # niejasne – sprawdzić w audycie, czy to pojazdy z kogutem
+    needs_audit: true
+
+  jjmxm_beacons:
+    roboflow: {workspace: vehicles-23wsm, project: emergency-vehicles-jjmxm, version: null}
+    domain: web
+    model: lightbar
+    split: train
+    map:
+      ambulance small beacon: lightbar
+      firetruck flash beacon: lightbar
+      firetruck small beacon: lightbar
+      flat beacon: lightbar
+      long beacon: lightbar
+    drop: []
+
+  emergency2_sirens:
+    roboflow: {workspace: aishwarya-s, project: emergency-2, version: null}
+    domain: web
+    model: lightbar
+    split: train
+    map:
+      siren: lightbar
+    drop_others: true                   # pojazdy, ludzie itd. – usuwamy
+    keep_only_images_with: [lightbar]   # tylko zdjęcia z >= 1 kogutem
+
+  smarttraffic_test:
+    roboflow: {workspace: smarttrafficsignal, project: emergency_vehicles_detection, version: null}
+    domain: web
+    model: vehicle
+    split: test                         # TYLKO test: „czy model działa w ogóle”; jakość na nagraniu
+                                        # jury oceniamy na oznaczonych klatkach z kamer samochodowych
+    map:
+      ambulance: siren_vehicle
+      emergency: siren_vehicle
+      emergency-vehicles: siren_vehicle
+    drop: []
+    needs_audit: true
+
+# Negatywy (15–20%, puste etykiety, dużo nocnych, ZERO kogutów): klatki zwykłego ruchu
+# i trudne negatywy dashcam (LED-y, migające sygnalizatory, OSD) – src/data/negatives.py.
