@@ -1,4 +1,4 @@
-"""Frontend (Streamlit, lokalnie, offline): podgląd i wyniki w przeglądarce.
+"""Frontend (Streamlit, lokalnie, offline): analiza nagrań i przegląd wyników w przeglądarce.
 
 Uruchom z katalogu projektu:
   streamlit run app/streamlit_app.py
@@ -15,24 +15,25 @@ if str(ROOT) not in sys.path:                  # streamlit uruchamia skrypt z ka
 
 import streamlit as st  # noqa: E402
 
-from app.analysis import render_analysis  # noqa: E402
+from app import theme  # noqa: E402
+from app.analysis import render_analysis, render_history  # noqa: E402
 from src.config import load_config  # noqa: E402
 
-
-def render_labeling() -> None:
-    st.info("Zakładka „Oznaczanie” (przedziały aktywnego koguta, pierwszy błysk, kategoria → labels/) "
-            "– w przygotowaniu. Format pliku: src/eval/kpi.py.")
+TABS = [":material/play_circle: Analiza", ":material/history: Wyniki"]
 
 
 def main() -> None:
-    st.set_page_config(page_title="real-time-evd", page_icon="🚨", layout="wide")
-    st.title("Wykrywanie aktywnych pojazdów uprzywilejowanych")
+    st.set_page_config(page_title="EVD – pojazdy uprzywilejowane", page_icon=":material/emergency:",
+                       layout="wide")
+    theme.apply()
+    theme.header("Wykrywanie aktywnych pojazdów uprzywilejowanych",
+                 "Analiza nagrań z kamery samochodowej · inferencja lokalnie przez Intel OpenVINO")
     config = load_config()
-    analysis, labeling = st.tabs(["Analiza", "Oznaczanie"])
+    analysis, history = st.tabs(TABS)
     with analysis:
         render_analysis(config)
-    with labeling:
-        render_labeling()
+    with history:
+        render_history(config)
 
 
 main()
