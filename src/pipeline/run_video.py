@@ -134,6 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", action="append", default=None, metavar="URZĄDZENIE|MODEL=URZĄDZENIE",
                         help="CPU / GPU / NPU / AUTO dla wszystkich modeli albo np. lightbar_model=NPU")
     parser.add_argument("--no-video", action="store_true", help="bez zapisu wideo (czysty pomiar FPS)")
+    parser.add_argument("--explain", action="store_true",
+                        help="pokaż na nagraniu KAŻDEGO kandydata na kogut z werdyktem i powodem")
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--out", type=Path, default=None, help="katalog wyjściowy (domyślnie outputs/...)")
     parser.add_argument("--set", action="append", default=[], metavar="KLUCZ=WARTOŚĆ",
@@ -152,6 +154,8 @@ def main() -> None:
     overrides.update(device_overrides(config, args.device))
     if args.no_video:
         overrides["output.write_video"] = False
+    if args.explain:
+        overrides["output.draw.explain"] = True
     if args.mode == "benchmark":
         process_video(args.video, config, overrides=overrides, output_dir=args.out, max_frames=args.max_frames)
         return

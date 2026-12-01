@@ -27,9 +27,14 @@ bash scripts/setup_laptop.sh
 
 | Katalog    | Zawartość                                    | Skąd                            |
 |------------|----------------------------------------------|---------------------------------|
-| `models/`  | modele OpenVINO IR (`.xml` + `.bin`)         | `python -m src.train.export`    |
-| `videos/`  | filmy wejściowe i testowe                    | dysk zespołu                    |
+| `models/`  | modele OpenVINO IR (`.xml` + `.bin`)         | **`bash scripts/get_models.sh`** (GitHub Releases `models-*`) albo `python -m src.train.export` |
+| `runs/`    | raporty treningów (wykresy, `best.pt`)       | `bash scripts/get_models.sh --reports` |
+| `videos/`  | filmy wejściowe i testowe                    | dysk zespołu, `python scripts/fetch_videos.py` (linki) |
 | `outputs/` | wyniki przebiegów (wideo, JSONL, stats.json) | generowane                      |
+
+Wytrenowane modele (wydanie `models-2026-12-01`): `lightbar_model` (kogut, mAP50 0,79) i
+`vehicle_model` (`siren_vehicle`, mAP50 0,81 – na razie bez negatywów, domyślnie dalej COCO).
+Nowa wersja modeli = nowe wydanie `models-<data>` (zip `models/` + raporty), nie commit do gita.
 
 ## Pierwsze uruchomienie (Mac)
 

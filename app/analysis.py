@@ -97,6 +97,10 @@ def render_drawing(config: dict[str, Any], overrides: dict[str, Any]) -> dict[st
             "widoczne klasy", classes, default=[c for c in draw["show_classes"] if c in classes]),
         "output.draw.show_candidates": st.sidebar.checkbox("kandydaci z części A", value=draw["show_candidates"]),
         "output.draw.show_mask": st.sidebar.checkbox("maska statyczna (OSD, maska auta)", value=draw["show_mask"]),
+        "output.draw.explain": st.sidebar.checkbox(
+            "pokaż, co system uważa za kogut", value=draw.get("explain", False),
+            help="każdy kandydat części A: czerwony = alarm, żółty = odrzucony po weryfikacji (z powodem), "
+                 "szary = odrzucony po cechach migania; turkusowe = model kogutów"),
     }
 
 
