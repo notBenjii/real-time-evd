@@ -166,11 +166,11 @@ class PreAIBeaconSource(BeaconSource):
         return [c for c in cands if any(roi.contains_point(*c.box.center) for roi in self.focus_rois)]
 
     def _keep(self, track: LightTrack, min_prob: float) -> bool:
-        """Próg pewności, bez odbić i tylko światła, które naprawdę migają: >= min_flashes błysków
-        albo zmierzony rytm (FFT). Liście/niebo między gałęziami, odblaski i znaki mrugają raz-dwa przy ruchu
-        kamery – kogut miga rytmicznie."""
+        """Próg pewności, bez odbić i tylko światła, które naprawdę migają: >= min_flashes błysków.
+        Jedno-dwa mignięcia nie dają kontekstu (niebo między gałęziami, odblask, znak przy ruchu kamery),
+        a z tak młodego toru wychodził UNSURE, który YOLO potwierdzało. FFT z 1–2 błysków też nie jest rytmem."""
         return (track.track_prob >= min_prob and not (self.params["skip_reflections"] and track.is_reflection)
-                and (track.flash_count >= self.params["min_flashes"] or track.fft_hz > 0))
+                and track.flash_count >= self.params["min_flashes"])
 
     def _focus_candidates(self, frame_id: int, w: int, h: int) -> list[BeaconCandidate]:
         """Klatka poniżej min_frame_prob: tory leżące na dachu pewnego pojazdu (focus_rois)."""

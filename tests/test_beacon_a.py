@@ -439,7 +439,7 @@ def test_color_rules(cands, mode, kept):
 @pytest.mark.parametrize("flashes,fft_hz,keep", [
     (2, 0.0, False),   # dwa mrugnięcia bez rytmu (niebo między gałęziami, odblask) → odpada
     (3, 0.0, True),    # trzy błyski → zostaje
-    (1, 2.3, True),    # zmierzony rytm FFT → zostaje
+    (2, 2.3, False),   # FFT z dwóch błysków to jeszcze nie rytm → odpada
 ])
 def test_min_flashes(flashes, fft_hz, keep):
     track = dataclasses.replace(_track(0.5, 0.3), flash_count=flashes, fft_hz=fft_hz)
