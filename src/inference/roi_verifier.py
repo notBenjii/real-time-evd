@@ -1,7 +1,10 @@
 """Weryfikacja kandydatów detektorem z cache per track.
 
 YOLO na wycinku wokół koguta uruchamiamy najwyżej raz na `verify_interval_s`
-dla danego tracka – w międzyczasie używamy zapamiętanego wyniku.
+dla danego tracka – w międzyczasie używamy zapamiętanego wyniku. Wynik BEZ koguta
+(żadnej klasy z `verify_negative_classes`) sprawdzamy ponownie częściej – co `verify_negative_interval_s`:
+model kogutów potrafi nie trafić na jednym wycinku (np. kogut w fazie zgaszonej), a bez tego taki
+werdykt „brak koguta” blokował alarm przez całe verify_interval_s.
 Gdy kogut leży na dachu pojazdu znanego z detekcji pełnoklatkowej (FullFrameScout),
 wycinka w ogóle nie liczymy – bierzemy detekcje z pełnej klatki.
 
@@ -32,6 +35,9 @@ class RoiVerifier:
         self.detector, self.scout = detector, scout
         self.sources: dict[int, str] = {}
         self.interval = seconds_to_frames(detector_cfg["verify_interval_s"], fps)
+        self.negative_interval = seconds_to_frames(
+            detector_cfg.get("verify_negative_interval_s", detector_cfg["verify_interval_s"]), fps)
+        self.negative_classes = set(detector_cfg.get("verify_negative_classes") or [])
         self.cache: dict[int, tuple[int, list[VehicleDetection]]] = {}
         self.frame: np.ndarray | None = None
         self.frame_id = 0
@@ -77,7 +83,10 @@ class RoiVerifier:
 
     def _is_fresh(self, track_id: int | None) -> bool:
         entry = self.cache.get(track_id)
-        return entry is not None and self.frame_id - entry[0] < self.interval
+        if entry is None:
+            return False
+        negative = self.negative_classes and not any(d.class_name in self.negative_classes for d in entry[1])
+        return self.frame_id - entry[0] < (self.negative_interval if negative else self.interval)
 
     def forget(self, track_ids: list[int]) -> None:
         """Czyści cache wygasłych tracków."""
