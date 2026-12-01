@@ -3,7 +3,7 @@
 Klucz API w pliku .env (NIE w gicie):  ROBOFLOW_API_KEY=...
 
   python -m src.data.download --info               # wersje + DOKŁADNE nazwy klas każdego źródła
-  python -m src.data.download --source rakans_emergency
+  python -m src.data.download --source night_vehicles
   python -m src.data.download --all                # wszystkie źródła z ustaloną wersją
 
 Wynik: datasets/raw/<źródło>/ (train|valid|test)/(images|labels) + data.yaml

@@ -223,3 +223,33 @@ paths:
   videos: "videos"
   labels: "labels"
   models: "models"
+
+# --- Trening (tylko Mac; runtime tego nie czyta) ------------------------------------
+train:
+  device: "mps"
+  trial_epochs: 3           # --trial: próbny przebieg z pomiarem czasu epoki
+  common:                   # parametry Ultralytics wspólne dla obu modeli
+    epochs: 60
+    batch: 16
+    patience: 15
+    fliplr: 0.5
+    mosaic: 1.0
+    workers: 4
+  vehicle:
+    data: "datasets/vehicle/data.yaml"
+    weights: "models/yolo11n.pt"   # start od wag COCO; przy dotrenowaniu: nasze best.pt
+    imgsz: 640              # nie mniej – koguty i dalekie pojazdy są małe
+    project: "runs/vehicle"
+  lightbar:
+    data: "datasets/lightbar_roi/data.yaml"   # wycinki wokół kogutów (src/data/make_roi_dataset.py)
+    source_data: "datasets/lightbar"           # pełne zdjęcia, z których robimy wycinki
+    weights: "models/yolo11n.pt"
+    imgsz: 384              # = detector.models.lightbar_model.imgsz_roi
+    project: "runs/lightbar"
+    roi_dataset:            # wycinki symulują wycinki z runtime (detector.models.lightbar_model.roi)
+      crops_per_box: 3
+      blob_scale: [0.3, 1.0]    # migająca plama = fragment koguta (ułamek jego szerokości)
+      shift_frac: 0.3           # losowe przesunięcie plamy względem koguta
+      negatives_per_image: 1    # wycinki bez koguta (tło)
+      min_visible: 0.4          # ramka w wycinku, jeśli widać >= 40% jej pola
+      seed: 0

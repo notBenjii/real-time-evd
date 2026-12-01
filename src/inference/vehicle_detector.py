@@ -61,6 +61,19 @@ def model_num_classes(core: ov.Core, xml_path: str) -> int | None:
     return channels.get_length() - 4 if channels.is_static else None
 
 
+def roi_around(beacon: Box, roi_cfg: dict[str, Any], frame_w: int, frame_h: int) -> Box:
+    """Wycinek wokół koguta: rozszerzenie wg configu, nie mniejszy niż min_roi_fraction wysokości.
+
+    Używane w runtime i przy budowie zbioru treningowego wycinków (ta sama geometria).
+    """
+    r = roi_cfg
+    roi = beacon.expand(r["expand_left"], r["expand_right"], r["expand_up"], r["expand_down"])
+    cx, cy = roi.center
+    min_side = r["min_roi_fraction"] * frame_h
+    half_w, half_h = max(roi.width, min_side) / 2, max(roi.height, min_side) / 2
+    return Box(cx - half_w, cy - half_h, cx + half_w, cy + half_h).clip(frame_w, frame_h)
+
+
 class YoloModel:
     """Jeden model YOLO: skompilowany per rozmiar wejścia, z kolejką żądań asynchronicznych."""
 
@@ -110,13 +123,8 @@ class YoloModel:
                 for box, cls, conf in raw]
 
     def roi_for(self, beacon: Box, frame_w: int, frame_h: int) -> Box:
-        """Wycinek tego modelu: kogut rozszerzony wg jego `roi`, nie mniejszy niż min_roi_fraction."""
-        r = self.cfg["roi"]
-        roi = beacon.expand(r["expand_left"], r["expand_right"], r["expand_up"], r["expand_down"])
-        cx, cy = roi.center
-        min_side = r["min_roi_fraction"] * frame_h
-        half_w, half_h = max(roi.width, min_side) / 2, max(roi.height, min_side) / 2
-        return Box(cx - half_w, cy - half_h, cx + half_w, cy + half_h).clip(frame_w, frame_h)
+        """Wycinek tego modelu (parametry `roi` z jego configu)."""
+        return roi_around(beacon, self.cfg["roi"], frame_w, frame_h)
 
 
 class VehicleDetector:
