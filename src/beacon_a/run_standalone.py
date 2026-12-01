@@ -22,7 +22,7 @@ from src.config import DEFAULT_CONFIG_PATH, load_config
 
 from .contracts import CandidatePacket
 from .debug_view import DebugFrameWriter
-from .pre_ai_config import PreAIConfig, log_loaded_config
+from .pre_ai_config import PreAIConfig, active_profile, log_loaded_config
 from .pre_ai_pipeline import PipelineStats, PreAISession
 
 log = logging.getLogger(__name__)
@@ -105,7 +105,13 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("video")
     ap.add_argument("--config", default=None, help="ścieżka do config.yaml (domyślnie repo)")
     ap.add_argument("--prob-threshold", type=float, default=None, help="nadpisuje output.prob_threshold")
-    ap.add_argument("--no-ego-motion", action="store_true", help="wyłącza kompensację ruchu kamery")
+    ap.add_argument("--profile", default=None,
+                    help="profil z beacon_a.profiles (np. cctv); 'none' = bez profilu; domyślnie beacon_a.profile")
+    ego = ap.add_mutually_exclusive_group()
+    ego.add_argument("--ego-motion", dest="ego_motion", action="store_true", default=None,
+                     help="włącza kompensację ruchu kamery (dashcam)")
+    ego.add_argument("--no-ego-motion", dest="ego_motion", action="store_false",
+                     help="wyłącza kompensację ruchu kamery (statyczna kamera)")
     ap.add_argument("--realtime", action="store_true", help="dekoduj w tempie nagrania")
     ap.add_argument("--save-debug", metavar="FOLDER", default=None, help="zapisuj klatki .jpg z wizualizacją")
     ap.add_argument("--debug-mode", choices=("peaks", "all"), default="peaks")
@@ -114,13 +120,13 @@ def parse_args() -> argparse.Namespace:
 
 
 def _pre_ai_config(config: dict[str, Any], args: argparse.Namespace) -> PreAIConfig:
-    """PreAIConfig z config.yaml z nadpisaniami z linii poleceń."""
-    cfg = PreAIConfig.from_config(config)
+    """PreAIConfig z config.yaml (+ profil) z nadpisaniami z linii poleceń."""
+    cfg = PreAIConfig.from_config(config, args.profile)
     changes: dict[str, Any] = {}
     if args.prob_threshold is not None:
         changes["prob_threshold"] = args.prob_threshold
-    if args.no_ego_motion:
-        changes["ego_motion"] = False
+    if args.ego_motion is not None:
+        changes["ego_motion"] = args.ego_motion
     return dataclasses.replace(cfg, **changes) if changes else cfg
 
 
@@ -157,7 +163,8 @@ def main() -> None:
     args = parse_args()
     config = load_config(args.config)
     cfg = _pre_ai_config(config, args)
-    log_loaded_config(cfg, str(args.config or DEFAULT_CONFIG_PATH))
+    profile = active_profile(config, args.profile) or "domyślny"
+    log_loaded_config(cfg, f"{args.config or DEFAULT_CONFIG_PATH} (profil: {profile})")
     recorder = PacketRecorder(None)
     writer_th, writer = _start_writer(args, config["beacon_a"]["debug"], cfg, recorder)
     t0, received = time.perf_counter(), 0

@@ -83,6 +83,52 @@ def test_config_rejects_missing_and_unknown_keys():
         PreAIConfig.from_section(section)
 
 
+def test_cctv_profile_overrides_only_its_keys():
+    cctv = PreAIConfig.from_config(CFG, "cctv")
+    prof = CFG["beacon_a"]["profiles"]["cctv"]
+    assert cctv.ego_motion is False and cctv.prob_threshold == prof["output"]["prob_threshold"]
+    assert cctv.blue_hue == tuple(prof["hue"]["blue_hue"]) and cctv.gate_jump_thr == prof["gate"]["gate_jump_thr"]
+    assert cctv.track_window_s == PRE.track_window_s                 # reszta jak w domyślnych
+    assert PreAIConfig.from_config(CFG, "none") == PRE
+
+
+def test_profile_errors_are_clear():
+    with pytest.raises(KeyError, match="brak profilu"):
+        PreAIConfig.from_config(CFG, "nie_ma")
+    bad = {**CFG, "beacon_a": {**CFG["beacon_a"], "profiles": {"x": {"nie_ma_grupy": {"a": 1}}}}}
+    with pytest.raises(KeyError, match="nieznana grupa"):
+        PreAIConfig.from_config(bad, "x")
+    with pytest.raises(KeyError, match="nieznane"):
+        PreAIConfig.from_config({**CFG, "beacon_a": {**CFG["beacon_a"], "profiles": {"x": {"gate": {"zly": 1}}}}}, "x")
+
+
+def test_profile_selected_in_config_reaches_adapter():
+    cfg = {**CFG, "beacon_a": {**CFG["beacon_a"], "profile": "cctv"}}
+    assert FlickerBeaconSource(cfg).pre_ai == PreAIConfig.from_config(CFG, "cctv")
+
+
+@pytest.mark.parametrize("argv,profile,ego", [
+    ([], None, True), (["--profile", "cctv"], "cctv", False),
+    (["--profile", "cctv", "--ego-motion"], "cctv", True), (["--no-ego-motion"], None, False),
+])
+def test_standalone_cli_profile_and_ego(monkeypatch, argv, profile, ego):
+    from src.beacon_a import run_standalone
+    monkeypatch.setattr("sys.argv", ["run_standalone", "film.mp4", *argv])
+    cfg = run_standalone._pre_ai_config(CFG, run_standalone.parse_args())
+    assert cfg.ego_motion is ego
+    assert cfg.prob_threshold == PreAIConfig.from_config(CFG, profile).prob_threshold
+
+
+def test_cctv_profile_still_detects_strobe_and_rejects_steady():
+    cctv = PreAIConfig.from_config(CFG, "cctv")
+    pipe = PreAIPipeline(W, H, FPS, cctv)
+    probs = [pipe.process_bgr(scene(i / FPS, "strobe"), i) for i in range(int(2 * FPS))]
+    assert max(p for p in probs if p is not None) >= cctv.prob_threshold
+    pipe = PreAIPipeline(W, H, FPS, cctv)
+    steady = [pipe.process_bgr(scene(i / FPS, kind), i) for kind in ("glare", "brake") for i in range(int(2 * FPS))]
+    assert max((p for p in steady if p is not None), default=0.0) < cctv.prob_threshold
+
+
 def test_loaded_config_is_logged(caplog):
     caplog.set_level("INFO", logger="src.beacon_a.pre_ai_config")
     FlickerBeaconSource(CFG).configure(FPS, None)

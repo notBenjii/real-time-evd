@@ -22,7 +22,7 @@ from src.types import BeaconCandidate, BeaconFeatures, Box
 
 from .blobs import HSV_MAX
 from .contracts import LightTrack
-from .pre_ai_config import PreAIConfig, log_loaded_config
+from .pre_ai_config import PreAIConfig, active_profile, log_loaded_config
 from .pre_ai_pipeline import PreAIPipeline
 
 log = logging.getLogger(__name__)
@@ -34,13 +34,14 @@ class FlickerBeaconSource(BeaconSource):
     def __init__(self, config: dict[str, Any]) -> None:
         super().__init__(config)
         self.params = config["beacon_a"]
-        self.pre_ai = PreAIConfig.from_config(config)
+        self.pre_ai = PreAIConfig.from_config(config)          # z profilem z beacon_a.profile
+        self.profile = active_profile(config) or "domyślny"
         self.pipeline: PreAIPipeline | None = None
 
     def configure(self, fps: float, static_mask: StaticMask | None) -> None:
         super().configure(fps, static_mask)
         self.pipeline = None                              # rozmiar klatki poznamy przy pierwszej
-        log_loaded_config(self.pre_ai, "config.yaml (beacon_a)", fps)
+        log_loaded_config(self.pre_ai, f"config.yaml (beacon_a, profil: {self.profile})", fps)
 
     def reset(self) -> None:
         """Czyści historię torów przed nowym filmem."""

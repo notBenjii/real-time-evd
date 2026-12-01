@@ -246,9 +246,10 @@ class PreAISession:
     """
 
     def __init__(self, source: str, config: PreAIConfig | None = None, *, buffer_size: int | None = None,
-                 realtime: bool = False, on_packet: Callable[[CandidatePacket], None] | None = None) -> None:
+                 realtime: bool = False, on_packet: Callable[[CandidatePacket], None] | None = None,
+                 profile: str | None = None) -> None:
         self.source, self.realtime, self._on_packet = source, realtime, on_packet
-        self.config = config or load_pre_ai_config()
+        self.config = config or load_pre_ai_config(profile=profile)       # profile np. "cctv"
         self.stats = PipelineStats()
         self._buffer = RealtimePeakBuffer(buffer_size or self.config.buffer_size)
         self._stop = threading.Event()

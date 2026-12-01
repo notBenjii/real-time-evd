@@ -14,6 +14,7 @@ BLUE, RED, AMBER = 0, 1, 2
 COLORS = (BLUE, RED, AMBER)
 COLOR_KEYS = ("blue", "red", "amber")          # indeks = stała koloru powyżej
 NIGHT, DUSK, DAY = "night", "dusk", "day"
+NO_PROFILE = ("", "none", "default")   # wartości beacon_a.profile / --profile = bez profilu
 
 log = logging.getLogger(__name__)
 
@@ -214,16 +215,39 @@ class PreAIConfig:
         return cls(**{k: _freeze(v) for k, v in flat.items()})
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> PreAIConfig:
-        """Z całego config.yaml (sekcja beacon_a.pre_ai)."""
-        return cls.from_section(config["beacon_a"]["pre_ai"])
+    def from_config(cls, config: dict[str, Any], profile: str | None = None) -> PreAIConfig:
+        """Z config.yaml (beacon_a.pre_ai) z nałożonym profilem: argument albo beacon_a.profile."""
+        section = config["beacon_a"]
+        return cls.from_section(apply_profile(section["pre_ai"], section.get("profiles") or {},
+                                              active_profile(config, profile)))
 
 
-def load_pre_ai_config(path: str | Path | None = None, overrides: dict[str, Any] | None = None) -> PreAIConfig:
-    """Wczytuje config.yaml zespołu (opcjonalnie z nadpisaniami „a.b.c”) i zwraca PreAIConfig."""
+def active_profile(config: dict[str, Any], profile: str | None = None) -> str | None:
+    """Nazwa użytego profilu: jawny argument wygrywa z beacon_a.profile; "none" = bez profilu."""
+    name = config["beacon_a"].get("profile") if profile is None else profile
+    return None if not name or str(name).lower() in NO_PROFILE else str(name)
+
+
+def apply_profile(section: dict[str, Any], profiles: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """Kopia sekcji pre_ai z grupami nadpisanymi przez profil; nieznany profil/grupa → KeyError."""
+    if name is None:
+        return section
+    if name not in profiles:
+        raise KeyError(f"beacon_a.profiles: brak profilu '{name}' (dostępne: {sorted(profiles)})")
+    merged = {group: dict(values) for group, values in section.items()}
+    for group, values in profiles[name].items():
+        if group not in merged:
+            raise KeyError(f"profil '{name}': nieznana grupa '{group}' (dostępne: {sorted(merged)})")
+        merged[group].update(values)
+    return merged
+
+
+def load_pre_ai_config(path: str | Path | None = None, overrides: dict[str, Any] | None = None,
+                       profile: str | None = None) -> PreAIConfig:
+    """Wczytuje config.yaml zespołu (opcjonalnie z nadpisaniami „a.b.c” i profilem) → PreAIConfig."""
     from src.config import load_config, merge_overrides
 
-    return PreAIConfig.from_config(merge_overrides(load_config(path), overrides))
+    return PreAIConfig.from_config(merge_overrides(load_config(path), overrides), profile)
 
 
 def log_loaded_config(cfg: PreAIConfig, source: str, fps: float | None = None) -> None:

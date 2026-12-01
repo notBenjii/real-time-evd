@@ -65,6 +65,7 @@ beacon_mock:
 beacon_a:
   min_candidate_prob: 0.3   # = feature_classifier.low; słabsze tory nie są zgłaszane
   max_candidates: 10        # ile najlepszych kandydatów na klatkę
+  profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
   debug:                    # tylko run_standalone.py --save-debug
     every_n_frames: 5       # tryb peaks: co tyle klatek zapis klatki zdarzenia
     jpeg_quality: 90
@@ -268,6 +269,20 @@ beacon_a:
       buffer_size: 3
       poll_timeout_s: 0.25
       stop_timeout_s: 5.0
+
+  profiles:                 # nakładki na pre_ai (te same grupy); wybór: beacon_a.profile albo --profile
+    cctv:                   # nieruchoma kamera uliczna, dzień / zachmurzenie: wcześniejsze wykrycie z daleka
+      ego: {ego_motion: false}          # statyczny kadr – ruch innych aut zaburzał phaseCorrelate
+      lighting: {luma_day: 100.0}       # szary asfalt zaniża średnią jasność
+      gate: {gate_jump_thr: 22, gate_v_min: 110, gate_min_px_abs: 2}    # małe, dalekie błyski
+      hue: {blue_hue: [92, 138]}        # niebieskie LED w dziennym balansie bieli wpadają w błękit
+      hsv_dusk: {halo_s_min: 75, halo_v_min: 110}
+      hsv_day: {day_strong_s_min: 100, day_strong_v_min: 145, day_min_blob_area: 1,
+                day_blue_halo_s_min: 75, day_blue_strong_s_min: 100, day_blue_min_blob_area: 1}
+      scoring: {small_blob_px: [1.0, 3.0], halo_v_blue: [80.0, 115.0]}
+      signal: {fft_max_resolution_hz: 3.0}   # FFT od 10 próbek @30 FPS (szybciej, mniej dokładnie)
+      output: {prob_threshold: 0.45}
+      # UWAGA: na nagraniach z kamery samochodowej ten profil daje masę fałszywych alarmów
 
 # --- Role klas -------------------------------------------------------------------
 # Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
