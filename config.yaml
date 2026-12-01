@@ -316,10 +316,10 @@ beacon_a:
 # Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
 # DOMYŚLNY wariant docelowy: dwa modele jednoklasowe (patrz detector.models):
 #   vehicle: [siren_vehicle]   lightbar: [lightbar]   suppress: []
-# TERAZ (tymczasowo, dopóki nie ma naszego modelu pojazdów): COCO car/bus/truck + traffic_light.
+# TERAZ: nasz siren_vehicle + lightbar; nazwy COCO zostają na wypadek powrotu do zapasu.
 classes:
   roles:
-    vehicle: [car, bus, truck]   # dają box_2d pojazdu
+    vehicle: [siren_vehicle, car, bus, truck]   # dają box_2d pojazdu (car/bus/truck – zapas COCO)
     lightbar: [lightbar]         # dają lightbar_box_2d (z lightbar_model, gdy włączony)
     suppress: [traffic_light]    # kandydat w takiej ramce = odrzucony
 
@@ -335,11 +335,11 @@ detector:
   models:
     vehicle_model:          # pojazd z kogutem
       enabled: true
-      # DOCELOWO: model_xml: "models/vehicle/vehicle_fp16/best.xml", num_model_classes: 1,
-      #           names: {0: siren_vehicle}
-      model_xml: "models/yolo11n_coco_openvino/yolo11n.xml"
-      num_model_classes: 80 # ile klas ma model (sprawdzane przy starcie i w check_env)
-      names: {2: car, 5: bus, 7: truck, 9: traffic_light}   # id spoza listy są ignorowane
+      # Zapas (COCO): model_xml: "models/yolo11n_coco_openvino/yolo11n.xml", num_model_classes: 80,
+      #              names: {2: car, 5: bus, 7: truck, 9: traffic_light}
+      model_xml: "models/vehicle/vehicle_fp16/best.xml"
+      num_model_classes: 1  # ile klas ma model (sprawdzane przy starcie i w check_env)
+      names: {0: siren_vehicle}   # id spoza listy są ignorowane
       device: "CPU"         # CPU / GPU / NPU / AUTO
       device_full: null     # osobne urządzenie dla pełnej klatki (np. GPU) – liczy równolegle
                             # z CPU (full_frame.async_inference); null = jak `device`
@@ -355,7 +355,7 @@ detector:
         expand_up: 1.0
         expand_down: 6.0    # pojazd jest POD kogutem
     lightbar_model:         # sam kogut (włączony LUB wyłączony) – TYLKO na wycinkach ROI
-      enabled: false        # włącz po wytrenowaniu (python -m src.train.train --model lightbar)
+      enabled: true         # wytrenowany 2026-12-01 (runs/lightbar/20261201-145607)
       model_xml: "models/lightbar/lightbar_fp16/best.xml"
       num_model_classes: 1
       names: {0: lightbar}

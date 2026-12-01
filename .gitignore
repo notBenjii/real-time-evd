@@ -20,6 +20,8 @@ models/*
 !models/.gitkeep
 videos/*
 !videos/.gitkeep
+!videos/links.txt
+!videos/sources.yaml
 outputs/*
 !outputs/.gitkeep
 datasets/
