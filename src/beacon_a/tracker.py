@@ -34,10 +34,10 @@ class LightBlobTracker:
         self.p_emergency = self.p_amber = 0.0
 
     def update(self, roi_bgr: np.ndarray, frame_idx: int, ego_dx: float = 0.0, ego_dy: float = 0.0,
-               light_mode: str = DUSK) -> float:
+               light_mode: str = DUSK, white_mask: np.ndarray | None = None) -> float:
         """Przetwarza klatkę pasa roboczego, zwraca frame_probability."""
         self._advance(frame_idx, ego_dx, ego_dy)
-        self.blobs.prepare(roi_bgr, light_mode)
+        self.blobs.prepare(roi_bgr, light_mode, white_mask)   # [white-flash]
         for c in COLORS:
             self._associate(c, self.blobs.detect(c), frame_idx, ego_dx, ego_dy)
         live = self._analyze_live()
@@ -108,6 +108,8 @@ class LightBlobTracker:
         t.val_ema = (1 - a) * t.val_ema + a * d.val
         t.bg_ema = (1 - a) * t.bg_ema + a * d.bg
         t.x, t.y, t.last_sx, t.last_sy, t.last_obs_frame = d.x, d.y, sx, sy, frame_idx
+        if t.miss > 0:                                   # [motion-verify] powrót po ciemnej fazie = zapalenie
+            t.record_flash(frame_idx, sx, sy, self.cfg.mv_history_flashes)
         t.hits += 1
         t.core_hits += int(d.has_core)
         t.miss = 0
@@ -210,4 +212,5 @@ class LightBlobTracker:
             motion_coherence=t.motion, is_paired_lightbar=t.group >= 0, lightbar_group_id=t.group,
             wigwag_corr=t.wigwag_r, is_reflection=t.is_reflection, track_prob=t.prob,
             age_frames=t.age, hits=t.hits, missed_frames=t.miss,
+            flash_count=t.flashes, path_rms_px=t.path_rms, motion_verification=t.motion_verif,
         )

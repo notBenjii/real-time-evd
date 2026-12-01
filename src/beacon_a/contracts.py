@@ -15,15 +15,16 @@ from typing import Literal
 
 import numpy as np
 
-LightColor = Literal["blue", "red", "amber"]
+LightColor = Literal["blue", "red", "amber", "white"]
 LightCategory = Literal["emergency_high", "amber_bonus"]
 LightMode = Literal["night", "dusk", "day"]
 
-COLOR_NAMES: tuple[LightColor, ...] = ("blue", "red", "amber")
+COLOR_NAMES: tuple[LightColor, ...] = ("blue", "red", "amber", "white")
 COLOR_CATEGORY: dict[str, LightCategory] = {
     "blue": "emergency_high",
     "red": "emergency_high",
     "amber": "amber_bonus",
+    "white": "emergency_high",          # [white-flash] prześwietlony kogut (waga: color_frame_weight.white)
 }
 GRID_ROWS, GRID_COLS = 9, 16                   # spatial_prob_grid: strefy kadru (wiersze x kolumny)
 
@@ -66,6 +67,10 @@ class LightTrack:
     age_frames: int
     hits: int
     missed_frames: int
+    # [motion-verify] weryfikacja ruchu błysków (domyślne – zgodność wstecz z istniejącym kodem)
+    flash_count: int = 0               # liczba błysków (zapaleń) w oknie toru
+    path_rms_px: float = 0.0           # RMS odchyłki zapalonych pozycji od prostej (px bufora roboczego)
+    motion_verification: float = 1.0  # 0..1 – mnożnik track_prob (1 = spójny ruch/postój, wiele błysków)
 
     @property
     def bbox_norm(self) -> tuple[float, float, float, float]:

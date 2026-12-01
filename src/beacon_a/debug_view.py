@@ -1,7 +1,7 @@
 """Wizualizacja pakietów Pre-AI do oceny ludzkim okiem (tylko run_standalone --save-debug).
 
 Rysuje na KOPII klatki: mapę 9x16, pas roboczy, ROI dla modelu, tory z etykietami
-(Hz, SNR, track_prob, [PAIR]/[WW]/[MF]/[REFL]) i pasek statusu. Parametry: beacon_a.debug.
+(Hz, SNR, track_prob, fl/mv [motion-verify], [PAIR]/[WW]/[MF]/[REFL]) i pasek statusu. Parametry: beacon_a.debug.
 """
 from __future__ import annotations
 
@@ -127,7 +127,8 @@ def _draw_roi(vis: np.ndarray, roi_px: tuple[int, int, int, int], style: DebugSt
 def _track_label(t: LightTrack, wigwag_r: float) -> str:
     tags = "".join((" [PAIR]" if t.is_paired_lightbar else "", " [WW]" if t.wigwag_corr < wigwag_r else "",
                     " [MF]" if t.is_multi_flash else "", " [REFL]" if t.is_reflection else ""))
-    return f"#{t.track_id} {t.color} {t.hz:.1f}Hz SNR={t.spectral_snr:.1f} p={t.track_prob:.2f}{tags}"
+    mv = f" fl={t.flash_count} mv={t.motion_verification:.2f}"   # [motion-verify] błyski i mnożnik ruchu
+    return f"#{t.track_id} {t.color} {t.hz:.1f}Hz SNR={t.spectral_snr:.1f} p={t.track_prob:.2f}{mv}{tags}"
 
 
 def _draw_track(vis: np.ndarray, t: LightTrack, style: DebugStyle, used: list, bar_h: int) -> None:
@@ -250,3 +251,46 @@ class DebugFrameWriter:
         if self.on_peak is not None:
             self.on_peak(eid, peak_name)
         st.best = None                                 # zwalnia klatkę z RAM
+
+
+# =========================================================================== #
+#  [debug-video] Film z wizualizacją KAŻDEJ klatki (run_standalone --save-video)
+# =========================================================================== #
+def write_debug_video(video_path: str, out_path: str, cfg: Any, params: dict[str, Any]) -> int:
+    """Osobne przejście po filmie: kaskada Pre-AI + nakładka debug na każdej klatce → .mp4.
+
+    Pakiet budowany jest też poniżej progu (inaczej film miałby dziury). Zwraca liczbę klatek.
+    """
+    import av                                          # tylko tu – reszta modułu nie zależy od PyAV
+
+    from .pre_ai_pipeline import PreAIPipeline
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with av.open(video_path) as container:
+        stream = container.streams.video[0]
+        fps = float(stream.average_rate or stream.guessed_rate or 0) or cfg.base_fps
+        pipe = PreAIPipeline(stream.width, stream.height, fps, cfg)
+        vw = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*params.get("video_fourcc", "mp4v")),
+                             fps, (stream.width, stream.height))
+        if not vw.isOpened():
+            raise RuntimeError(f"nie mogę otworzyć zapisu wideo: {out_path}")
+        try:
+            n = _render_frames(container.decode(stream), pipe, vw, params, (cfg.roi_y0, cfg.roi_y1))
+        finally:
+            vw.release()
+    return n
+
+
+def _render_frames(frames: Any, pipe: Any, vw: cv2.VideoWriter, params: dict[str, Any],
+                   band: tuple[float, float]) -> int:
+    """Pętla: klatka → process_bgr → pakiet (także P < progu) → render → zapis."""
+    n = 0
+    for i, frame in enumerate(frames):
+        native = frame.to_ndarray(format="bgr24")
+        prob = pipe.process_bgr(native, i) or 0.0     # None = odrzucona bramką Etapu 1
+        eid = pipe.events.update(i, prob)
+        pts = float(frame.time) if frame.time is not None else i / pipe.fps
+        vw.write(render_debug_frame(pipe.make_packet(native, i, pts, prob, eid), params, band))
+        n += 1
+    return n
+
