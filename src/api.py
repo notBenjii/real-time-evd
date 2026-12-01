@@ -154,6 +154,7 @@ class EmergencyVerifier:
                 "yolo_roi_runs": self.verifier.inference_runs,
                 "yolo_full_frame_runs": self.scout.runs,
                 "yolo_roi_skipped_known_vehicle": self.scout.roi_skipped,
+                "detector_rejected_boxes": getattr(self.detector, "rejected_boxes", 0),
                 "warnings": self.warnings,
                 "osd_boxes": [b.to_list() for b in self.static_mask.osd_boxes],
                 "funnel": dict(sorted(self.funnel.counts.items()))}

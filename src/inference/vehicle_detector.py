@@ -140,6 +140,14 @@ class YoloModel:
         return roi_around(beacon, self.cfg["roi"], frame_w, frame_h)
 
 
+def plausible(detection: VehicleDetection, frame_w: int, frame_h: int, limits: dict[str, float]) -> bool:
+    """Czy ramka może być obiektem w scenie? Ramka na pół kadru to zwykle ściana, droga albo
+    maska własnego auta – dopasowanie „plama na dachu” liczy margines proporcjonalnie do wysokości
+    ramki, więc taka ramka „łapie” prawie każde światło w górnej części kadru (fałszywy alarm)."""
+    area_frac = detection.box.area / max(frame_w * frame_h, 1)
+    return area_frac <= limits["max_area_frac"] and detection.box.height / max(frame_h, 1) <= limits["max_height_frac"]
+
+
 class VehicleDetector:
     """Zestaw niezależnych modeli; wyniki wszystkich są łączone (role klas decydują o reszcie)."""
 
@@ -151,6 +159,8 @@ class VehicleDetector:
             cache.mkdir(parents=True, exist_ok=True)
             core.set_property({"CACHE_DIR": str(cache)})
         self.models = [YoloModel(n, m, common, core) for n, m in enabled_models(config).items()]
+        self.box_limits = common["max_box"]
+        self.rejected_boxes = 0                  # ramki odrzucone przez plausible() (statystyki)
         if not self.models:
             raise ValueError("Żaden model nie jest włączony (config.yaml -> detector.models.*.enabled)")
 
@@ -181,7 +191,7 @@ class VehicleDetector:
 
     def full_ready(self, job: list) -> bool:
         """Czy wynik submit_full() jest gotowy (sprawdzenie bez czekania)?"""
-        return all(model.ready(len(boxes), imgsz, "full") for model, imgsz, boxes, _ in job)
+        return all(model.ready(len(boxes), imgsz, "full") for model, imgsz, boxes, *_ in job)
 
     def collect_full(self, job: list) -> list[VehicleDetection]:
         """Czeka na wynik submit_full()."""
@@ -214,16 +224,19 @@ class VehicleDetector:
             letterboxed = [letterbox(frame[int(b.y_min):int(b.y_max), int(b.x_min):int(b.x_max)], imgsz)
                            for b in boxes]
             model.submit([img for img, _ in letterboxed], imgsz, kind)
-            prepared.append((model, imgsz, boxes, [lb for _, lb in letterboxed]))
+            prepared.append((model, imgsz, boxes, [lb for _, lb in letterboxed], frame.shape[:2]))
         return prepared
 
-    @staticmethod
-    def _collect(prepared: list, count: int, kind: str) -> list[list[VehicleDetection]]:
-        """Czeka na żądania z _submit() i przelicza wyniki na piksele pełnej klatki."""
+    def _collect(self, prepared: list, count: int, kind: str) -> list[list[VehicleDetection]]:
+        """Czeka na żądania z _submit(), przelicza wyniki na piksele pełnej klatki i odrzuca
+        nieprawdopodobne ramki (plausible())."""
         results: list[list[VehicleDetection]] = [[] for _ in range(count)]
-        for model, imgsz, boxes, letterboxes in prepared:
+        for model, imgsz, boxes, letterboxes, (frame_h, frame_w) in prepared:
             for i, out in enumerate(model.collect(len(boxes), imgsz, kind)):
-                results[i].extend(model.to_detections(out, letterboxes[i], boxes[i]))
+                dets = model.to_detections(out, letterboxes[i], boxes[i])
+                kept = [d for d in dets if plausible(d, frame_w, frame_h, self.box_limits)]
+                self.rejected_boxes += len(dets) - len(kept)
+                results[i].extend(kept)
         return results
 
 
