@@ -156,7 +156,9 @@ beacon_a:
       ego_max_shift_frac: 0.15
       ego_deadzone_px: 1.5  # mniejsze przesunięcie = 0 (auto przejeżdża przez statyczny kadr)
     tracking:
-      track_window_s: 0.9   # bufor jasności toru (~27 klatek przy 30 FPS, okno FFT)
+      track_window_s: 1.5   # bufor jasności toru = okno analizy migania (~45 klatek przy 30 FPS, okno FFT);
+                            # było 0.9 – pomiar eval_part_a: fałszywe (próg 0.5) 38% -> 20% na nagraniu2,
+                            # 1. kandydat na skrzyżowaniu bez zmian (4,32 s), czułość 53% -> 40%
       track_window_min_frames: 8
       track_max_miss_s: 0.6
       track_miss_grace_s: 0.25  # po tylu sekundach ciemności prob zaczyna wygasać
@@ -200,7 +202,8 @@ beacon_a:
       purity_span: 0.30
       purity_min_factor: 0.15
       purity_warmup_factor: 0.6
-      maturity_window_frac: 0.5
+      maturity_window_frac: 0.3   # pełne zaufanie po 0.3 x okno = ~0.45 s (jak przy oknie 0.9 s) – dłuższe
+                                  # okno nie opóźnia pierwszego kandydata
       maturity_single_hit: 0.35
       quality_base: 0.35
       quality_weights: {crest: 0.35, saturation: 0.30, motion: 0.20, core: 0.15}
