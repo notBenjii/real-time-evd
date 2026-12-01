@@ -14,7 +14,7 @@ import plotly.graph_objects as go
 
 from app import theme
 
-FONT = "Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+FONT = "system-ui, 'Segoe UI', Ubuntu, Roboto, 'Helvetica Neue', Arial, sans-serif"   # jak w config.toml
 NEUTRAL = "rgba(71, 85, 105, 0.18)"          # TEXT_MUTED, przezroczysty – oznaczenia
 ALARM_FILL = "rgba(185, 28, 28, 0.16)"       # ERROR, przezroczysty – obszar alarmu
 GRID = "rgba(71, 85, 105, 0.12)"
