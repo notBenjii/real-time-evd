@@ -354,7 +354,9 @@ beacon_a:
 # TERAZ: nasz siren_vehicle + lightbar; nazwy COCO zostają na wypadek powrotu do zapasu.
 classes:
   roles:
-    vehicle: [siren_vehicle, car, bus, truck]   # dają box_2d pojazdu (car/bus/truck – zapas COCO)
+    vehicle: [car, bus, truck]   # box_2d pojazdu tylko z COCO (car_model). siren_vehicle (vehicle_model) widzi
+                                 # „pojazdy” w drzewach i domach -> fałszywe dachy: dashcam w dzień 23% -> 0%
+                                 # fałszywych klatek, karetka 83% / wóz strażacki 78% bez zmian (2026-12-01)
     lightbar: [lightbar]         # dają lightbar_box_2d (z lightbar_model, gdy włączony)
     suppress: [traffic_light]    # kandydat w takiej ramce = odrzucony
 
