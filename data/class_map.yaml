@@ -1,0 +1,99 @@
+# =============================================================================
+# Mapowanie klas zbiorów źródłowych (Roboflow Universe, format YOLOv11) na NASZE klasy.
+#
+# Dla KAŻDEGO źródła jawnie:
+#   map:  klasa_źródłowa -> nasza klasa (siren_vehicle / lightbar)
+#   drop: klasy usuwane – ramka znika, obiekt zostaje na zdjęciu jako tło
+#   exclude: true  -> całe źródło pominięte (z komentarzem dlaczego)
+# Klasa źródłowa nieopisana ani w map, ani w drop = BŁĄD (python -m src.data.remap).
+#
+# REGUŁA ETYKIET:
+#   siren_vehicle – TYLKO pojazd z WIDOCZNYM kogutem/belką (typ pojazdu bez znaczenia);
+#                   ambulance/police bez widocznego koguta -> ramka do usunięcia w audycie.
+#   lightbar      – kogut/belka WŁĄCZONY LUB WYŁĄCZONY (ta sama klasa; miganie ocenia część A).
+#
+# `version: null` = do ustalenia: python -m src.data.download --info  (wypisze wersje i klasy)
+# `needs_audit: true` = przed merge obowiązkowy audyt (scripts/audit_dataset.py)
+# `lightbar_state` = metadane on/off do testów (pojazd ze zgaszonym kogutem -> brak alarmu)
+# =============================================================================
+
+target_classes:
+  0: siren_vehicle
+  1: lightbar
+
+sources:
+  # --- Kogut + pojazd ----------------------------------------------------------
+  rakans_emergency:
+    roboflow: {workspace: rakans-workspace, project: emeregncy-detection, version: null}
+    map:
+      emergency_car: siren_vehicle
+      Siren_on: lightbar
+      siren_off: lightbar
+    drop: []
+    lightbar_state: {Siren_on: "on", siren_off: "off"}
+    needs_audit: true
+
+  pvenu_emergency_vehicle:
+    roboflow: {workspace: object-detection-pvenu, project: emergency-vehicle-vg8ji, version: null}
+    map:
+      Emergency Vehicle: siren_vehicle
+      flasher light: lightbar
+    drop: []
+    needs_audit: true
+
+  # --- Same koguty ---------------------------------------------------------------
+  jjmxm_beacons:
+    roboflow: {workspace: vehicles-23wsm, project: emergency-vehicles-jjmxm, version: null}
+    map: {}               # TODO: wpisać 5 klas „beacon” -> lightbar (dokładne nazwy z --info)
+    drop: []
+    lightbar_only: true   # pojazdy na tych zdjęciach NIE są oznaczone -> nie uczą siren_vehicle
+
+  ml_finals_lights:
+    roboflow: {workspace: machine-learning-pw2sw, project: machine-learning-finals-ioh5g, version: null}
+    map:
+      Emergency-Light: lightbar
+    drop: []
+    lightbar_only: true
+
+  lightbar_goboy:
+    roboflow: {workspace: project-exsqp, project: lightbar-goboy, version: null}
+    map: {}               # TODO: klasy -> lightbar
+    drop: []
+    lightbar_only: true
+
+  lightbar2:
+    roboflow: {workspace: project-exsqp, project: lightbar2, version: null}
+    map: {}               # TODO: klasy -> lightbar
+    drop: []
+    lightbar_only: true
+
+  # --- Do wyciągnięcia z większych zbiorów ------------------------------------------
+  aishwarya_emergency2:
+    roboflow: {workspace: aishwarya-s, project: emergency-2, version: null}
+    map:
+      siren: lightbar
+      # TODO: klasy pojazdów uprzywilejowanych -> siren_vehicle (nazwy z --info)
+    drop: [Car, Bus, Truck, Bicycle, Motorcycle, Person]
+    needs_audit: true
+
+  bahrain_emergency:
+    roboflow: {workspace: university-of-bahrain-jo5ea, project: emergency-vehicles-det, version: null}
+    map: {}               # TODO: 4 klasy -> siren_vehicle (+ lightbar_state, jeśli to podział on/off)
+    drop: []
+    needs_audit: true
+
+  aishwarya_night:
+    roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: null}
+    map: {}               # TODO: pojazdy uprzywilejowane -> siren_vehicle
+    drop: [car, rickshaw, Not Emer]
+    needs_audit: true
+
+  stz1b_emergency:
+    roboflow: {workspace: emergencyvehicles, project: emergency_vehicles-stz1b, version: null}
+    map: {}               # TODO: klasy pojazdów -> siren_vehicle; Tow_Truck dopiero po audycie
+    drop: [Blur, Illumination, Occlusion, Resolution]
+    needs_audit: true
+
+# Negatywy (15–20% zbioru, puste etykiety, dużo nocnych, ZERO kogutów) – osobno:
+# klatki zwykłego ruchu (BDD100K, „dashcam”/„traffic”) + trudne negatywy z migającymi
+# sygnalizatorami. Konfiguracja w src/data/negatives.py (etap danych).
