@@ -36,6 +36,11 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   zeruje kogut 3.75 Hz (widać w debug.jsonl) – uzgodnić z częścią A mapowanie cechy / regułę
 - ✅ Tryby `run_video.py --mode benchmark|live|replay` (+ `--pace realtime|max`), duży znacznik EMERGENCY
 
+- ✅ Benchmarki (`docs/BENCHMARKS.md`): `benchmark_devices.py`, `benchmark_pipeline.py` (FPS całego
+  pipeline'u w wariantach urządzeń), `quantize_int8.py` (NNCF na klatkach z nagrań). Na demo:
+  `device_full: GPU`. Wąskie gardło: synchroniczne kodowanie wideo w głównej pętli.
+- ✅ Kodowanie wideo w osobnym wątku z kolejką (pkt 11): +54–59% FPS z wideo (docs/BENCHMARKS.md, sekcja 3)
+
 ## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - `vehicle_model` → `siren_vehicle` (pełna klatka + wycinki), `lightbar_model` → `lightbar`
   (TYLKO ciasne wycinki ROI). Osobne ścieżki, urządzenia, progi (config: `detector.models`).
