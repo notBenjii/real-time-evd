@@ -159,3 +159,129 @@ python -m pytest -q
 python scripts/check_env.py
 bash scripts/offline_smoke_test.sh
 ```
+
+---
+
+# Przewodnik po kodzie – jak się tego nauczyć
+
+Ten rozdział jest dla osób, które chcą **zrozumieć** kod, a nie tylko go uruchomić.
+Czytaj po kolei; przy każdym kroku otwórz podany plik w PyCharm (Ctrl/Cmd + klik w nazwę funkcji
+przenosi do jej definicji).
+
+## 1. Mapa projektu w 30 sekund
+
+```
+config.yaml              ← WSZYSTKIE liczby i ustawienia (progi, czasy, ścieżki modeli)
+src/
+  types.py               ← „słownik” projektu: Box (ramka), BeaconCandidate, FrameResult
+  config.py              ← wczytanie config.yaml, sekundy → klatki, px()
+  api.py                 ← EmergencyVerifier (mózg: 1 klatka → wynik), OutputWriter (zapis)
+  interface/             ← styk z częścią A: BeaconSource + atrapa (mock_beacon.py)
+  tracking/tracker.py    ← „to ta sama plama co klatkę temu” (track_id)
+  fusion/                ← logika decyzji: klasyfikator cech, kaskada, dopasowanie, histereza
+  inference/             ← sieci neuronowe YOLO przez OpenVINO
+  pipeline/              ← film: dekodowanie, pętla po klatkach, rysowanie, podgląd, maska
+  data/, train/          ← przygotowanie danych i trening (tylko Mac)
+  eval/kpi.py            ← wyniki: czas do alarmu, F1, fałszywe alarmy
+app/                     ← frontend w przeglądarce (Streamlit)
+scripts/                 ← narzędzia uruchamiane ręcznie (check_env, benchmark, audyt…)
+tests/                   ← testy (python -m pytest -q) – świetne przykłady użycia kodu
+```
+
+## 2. Droga jednej klatki przez kod
+
+To jest najważniejsza część – jak zrozumiesz ten przepływ, zrozumiesz projekt.
+
+```
+ MP4 ──► VideoReader ──► BeaconSource (część A) ──► EmergencyVerifier.process() ──► OutputWriter
+          (klatka)          (migające plamy)          (decyzja: alarm? gdzie?)        (wideo, JSONL)
+```
+
+| # | Co się dzieje | Gdzie w kodzie |
+|---|---|---|
+| 1 | Pętla po klatkach filmu | [`process_video()`](src/pipeline/run_video.py#L46) |
+| 2 | Dekodowanie klatki (w osobnym wątku), zmniejszenie 4K → 1080p | [`VideoReader`](src/pipeline/video_io.py#L183), [`PyAvDecoder.frames()`](src/pipeline/video_io.py#L93) |
+| 3 | Część A szuka migających plam → lista `BeaconCandidate` | [`MockBeaconSource.get_candidates()`](src/interface/mock_beacon.py#L86) (atrapa) |
+| 4 | Nasz „mózg” dostaje klatkę i kandydatów | [`EmergencyVerifier.process()`](src/api.py#L84) |
+| 5 | Odrzucamy plamy w masce (OSD z datą, maska auta) | [`StaticMask`](src/pipeline/static_mask.py#L26) |
+| 6 | Każda plama dostaje numer toru (track_id) | [`IoUTracker.update()`](src/tracking/tracker.py#L40) |
+| 7 | Ocena cech: NO / UNSURE / YES | [`FeatureClassifier.score()`](src/fusion/feature_classifier.py#L104), [`Thresholds.zone()`](src/fusion/feature_classifier.py#L29) |
+| 8 | Tylko UNSURE i YES: sieć YOLO na **wycinku** wokół plamy | [`run_cascade()`](src/fusion/cascade.py#L120) → [`RoiVerifier`](src/inference/roi_verifier.py#L37) → [`VehicleDetector.detect_rois()`](src/inference/vehicle_detector.py#L161) |
+| 9 | Decyzja dla jednej plamy (czytaj komentarze!) | [`decide()`](src/fusion/cascade.py#L63) |
+| 10 | Wygładzanie w czasie (alarm nie miga razem z kogutem) | [`TemporalFilter.update()`](src/fusion/temporal.py#L37) |
+| 11 | Kilka świateł jednego koguta → jeden pojazd | [`group_into_vehicles()`](src/fusion/temporal.py#L73) |
+| 12 | Wynik klatki (format z regulaminu) | [`FrameResult.to_dict()`](src/types.py) |
+| 13 | Rysowanie ramek i FPS, zapis wideo i JSONL | [`OutputWriter.write()`](src/api.py#L173), [`annotate()`](src/pipeline/draw.py#L80) |
+
+**Dlaczego tak?** Sieć neuronowa jest najwolniejsza. Kaskada uruchamia ją **tylko wtedy, gdy
+coś miga i nie wiadomo, co to jest**. Gdy nic nie miga – klatka przechodzi prawie za darmo.
+Dlatego mamy kilkaset FPS na CPU.
+
+## 3. Pojęcia, które musisz znać
+
+| Pojęcie | Co to znaczy | Gdzie |
+|---|---|---|
+| **Box** | Prostokąt w pikselach `[x_min, y_min, x_max, y_max]`. Ma metody: `iou()`, `expand()`, `union()`… | `src/types.py` |
+| **IoU** | „Jak bardzo dwie ramki się pokrywają” (0 = wcale, 1 = identyczne). Tracker łączy ramki o dużym IoU. | `Box.iou()` |
+| **Kandydat** | Migająca plama znaleziona przez część A (z cechami: kolor, częstotliwość…). | `BeaconCandidate` |
+| **Track / tor** | Ta sama plama śledzona przez wiele klatek – ma stały `track_id`. | `tracker.py` |
+| **Strefy NO / UNSURE / YES** | Wynik klasyfikatora cech: `score < low` → NO, `score ≥ high` → YES, pomiędzy → UNSURE. | `feature_classifier.py` |
+| **Role klas** | Kod nie zna numerów klas, tylko role: `vehicle` (pojazd), `lightbar` (kogut), `suppress` (np. sygnalizator – wygasza). | `config.yaml` → `classes.roles` |
+| **ROI / wycinek** | Fragment klatki wokół plamy (rozszerzony w dół, bo tam jest pojazd). Sieć patrzy tylko tam. | `roi_around()` w `vehicle_detector.py` |
+| **Histereza** | Alarm włącza się po `on_delay_s`, wyłącza dopiero po `off_delay_s` bez potwierdzeń – kogut ma przerwy w miganiu. | `temporal.py` |
+| **Sekundy → klatki** | W configu wszystko w sekundach; `seconds_to_frames(0.1, 30) = 3` klatki. Działa dla każdego FPS. | `config.py` |
+| **px()** | Progi w pikselach są podane dla 1080p i przeliczane na wysokość klatki (360p, 720p…). | `config.py` |
+| **Rozdzielczość robocza** | Film 4K liczymy w 1080p (szybciej), a ramki w JSONL przeliczamy z powrotem na 4K. | `video_io.py`, `FrameResult.scale` |
+| **OpenVINO** | Biblioteka Intela do uruchamiania sieci na CPU/GPU/NPU. Model = pliki `.xml` + `.bin`. | `vehicle_detector.py` |
+| **Letterbox** | Zmniejszenie obrazu z zachowaniem proporcji + szare pasy, żeby był kwadratem dla sieci. | `yolo_postprocess.py` |
+| **Inferencja asynchroniczna** | Wysyłamy kilka wycinków do sieci naraz i czekamy na wszystkie – szybciej niż po kolei. | `YoloModel.submit()` / `collect()` |
+
+## 4. W jakiej kolejności czytać pliki (ok. 2–3 godziny)
+
+1. **`config.yaml`** (15 min) – przeczytaj komentarze. Każda liczba w projekcie jest tutaj.
+2. **`src/types.py`** (15 min) – uruchom: `python -m src.types`.
+3. **`tests/test_types.py`, `tests/test_cascade.py`** (20 min) – testy pokazują, jak używać kodu na małych przykładach.
+4. **`src/fusion/cascade.py` → `decide()`** (20 min) – serce logiki; każda strefa ma komentarz.
+5. **`src/fusion/match.py`, `temporal.py`** (20 min) – dopasowanie do pojazdu i wygładzanie.
+6. **`src/api.py`** (20 min) – jak to wszystko składa się w `process()`.
+7. **`src/pipeline/run_video.py`** (15 min) – pętla po klatkach, tryby benchmark/live/replay.
+8. **`src/interface/mock_beacon.py`** (20 min) – jak może działać część A (atrapa).
+9. Na końcu (opcjonalnie): `inference/` (sieci), `video_io.py` (wideo), `app/` (frontend).
+
+## 5. Ćwiczenia (najlepsza nauka = zmień coś i zobacz efekt)
+
+Za każdym razem uruchom film syntetyczny i porównaj wynik (`Gotowe: … klatki z alarmem: …`):
+
+```bash
+python scripts/make_synthetic_video.py          # raz: film z kogutem w 2–5 s i kierunkowskazem
+python -m src.pipeline.run_video videos/synthetic.mp4 --mode live
+```
+
+1. **Opóźnienie alarmu.** Uruchom z `--set temporal.on_delay_s=0.5`. Alarm pojawi się później
+   (u nas: 2,33 s → 2,77 s). Sprawdź w `outputs/<przebieg>/frames.jsonl`, od którego `timestamp_s`
+   jest `"emergency_active": true`.
+2. **Gaszenie alarmu.** `--set temporal.off_delay_s=0.1` – alarm zgaśnie prawie od razu po wyłączeniu
+   koguta (porównaj ostatni `timestamp_s` z alarmem: domyślnie ok. 1 s po końcu migania).
+   Zagadka: dlaczego alarm mimo to **nie miga** w przerwach między błyskami? (Podpowiedź: dwa światła
+   koguta migają naprzemiennie, a pojazd ma alarm, gdy aktywny jest którykolwiek tor –
+   `group_into_vehicles()` i `TemporalFilter._expire()`.)
+3. **Wyłącz reguły cech.** Uruchom z `--set 'feature_classifier.rules=[]'`. Pojawi się fałszywy alarm
+   na pomarańczowym kierunkowskazie na dole kadru – już od 1,7 s, zanim kogut w ogóle zacznie migać.
+   To pokazuje, po co jest reguła `kierunkowskaz` w `config.yaml`.
+4. **Debugowanie w PyCharm.** Postaw breakpoint (kliknij przy numerze linii) w `decide()` w
+   `src/fusion/cascade.py`, uruchom `run_video.py` w trybie Debug (konfiguracja z parametrem
+   `videos/synthetic.mp4`) i podejrzyj zmienne `cand`, `score`, `zone`, `detections`.
+5. **Napisz test.** Skopiuj `test_unsure_alarm_only_with_vehicle` w `tests/test_cascade.py`,
+   zmień score kandydata na `0.25` i sprawdź, że alarmu nie ma (strefa NO). Uruchom:
+   `python -m pytest -q tests/test_cascade.py`.
+6. **Frontend.** `streamlit run app/streamlit_app.py`, zmieniaj progi w panelu bocznym
+   i porównuj lejek kaskady – ile kandydatów odpada na każdym etapie.
+
+## 6. Jak czytać nieznany kod (ogólne wskazówki)
+
+- **Zacznij od testów** – pokazują wejście i oczekiwane wyjście funkcji w kilku linijkach.
+- **Każdy moduł da się uruchomić osobno**: `python -m src.tracking.tracker`, `python -m src.types`…
+- **Docstring na górze pliku** mówi, po co plik istnieje; docstring funkcji – co robi i dlaczego.
+- **Liczby są w `config.yaml`** – jeśli w kodzie widzisz `params["..."]`, szukaj tej nazwy w configu.
+- **Cmd/Ctrl + klik** przenosi do definicji, **Alt/Option + F7** pokazuje, kto używa danej funkcji.
+- Nie wiesz, co jest w zmiennej? Breakpoint + Debug zamiast `print`.
