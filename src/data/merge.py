@@ -1,6 +1,8 @@
 """Scalanie przemapowanych źródeł w zbiór jednego modelu: datasets/<model>/{train,val,test}.
 
-- źródła `split: train`: podzbiory Roboflow train+test -> train, `valid` -> val (merge.val_from),
+- źródła `split: train`: podzbiory Roboflow train+test -> train, `valid` -> val (merge.val_from);
+  `val_from: null` w źródle = wszystko do train (np. gdy podział Roboflow przecieka – klatki z tych
+  samych nagrań); `holdout: {val: 0.15, test: 0.1}` = stała część zdjęć (hash nazwy) na val/test,
 - źródła `split: test`: wszystko -> test (nigdy w treningu),
 - złe ramki z audytu (data/bad_boxes/<źródło>.txt) usuwane:
     `split/stem#N` -> usuń N-tą ramkę (licząc od 0),   `split/stem` -> usuń całe zdjęcie,
@@ -14,6 +16,7 @@ Uruchom: python -m src.data.merge --model vehicle   (potem: python scripts/dedup
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import os
 import shutil
@@ -42,11 +45,18 @@ def load_bad_boxes(source: str, bad_dir: str | Path = "data/bad_boxes") -> tuple
     return boxes, images
 
 
-def target_split(source_cfg: dict[str, Any], subset: str, val_from: str) -> str:
-    """Do którego podzbioru naszego zbioru trafia podzbiór Roboflow."""
+def target_split(source_cfg: dict[str, Any], subset: str, val_from: str | None, stem: str) -> str:
+    """Do którego podzbioru naszego zbioru trafia zdjęcie (podzbiór Roboflow / holdout / test)."""
     if source_cfg["split"] == "test":
         return "test"
-    return "val" if subset == val_from else "train"
+    holdout = source_cfg.get("holdout")
+    if holdout:
+        bucket = int(hashlib.md5(stem.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF   # stałe, powtarzalne
+        if bucket < holdout.get("test", 0.0):
+            return "test"
+        return "val" if bucket < holdout.get("test", 0.0) + holdout.get("val", 0.0) else "train"
+    val_from = source_cfg.get("val_from", val_from)
+    return "val" if val_from is not None and subset == val_from else "train"
 
 
 def filter_boxes(lines: list[str], image_id: str, bad_boxes: set[str], policy: str) -> list[str] | None:
@@ -87,7 +97,7 @@ def merge_source(source: str, cfg: dict[str, Any], merge_cfg: dict[str, Any], ou
         if image is None or kept is None:
             stats["zdjęcia_usunięte_audyt"] += 1
             continue
-        split = target_split(cfg, subset, merge_cfg["val_from"])
+        split = target_split(cfg, subset, merge_cfg["val_from"], label_file.stem)
         reps = repeats if split == "train" else 1
         for r in range(reps):
             name = f"{source}__{subset}__{label_file.stem}" + (f"__r{r}" if r else "")

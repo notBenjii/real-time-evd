@@ -75,3 +75,12 @@ def test_audit_pages(tmp_path):
     build(tmp_path)                                    # audyt robimy na źródle PRZED scaleniem
     assert audit(tmp_path / "remapped" / "web_train", {0: "siren_vehicle"}, tmp_path / "audit", "web_train") == 4
     assert (tmp_path / "audit" / "siren_vehicle_001.jpg").exists()
+
+
+def test_holdout_split_is_deterministic():
+    from src.data.merge import target_split
+    cfg = {"split": "train", "holdout": {"val": 0.2, "test": 0.1}}
+    splits = [target_split(cfg, "train", "valid", f"img{i}") for i in range(1000)]
+    assert splits == [target_split(cfg, "train", "valid", f"img{i}") for i in range(1000)]
+    assert 0.07 < splits.count("test") / 1000 < 0.13 and 0.16 < splits.count("val") / 1000 < 0.24
+    assert target_split({"split": "train", "val_from": None}, "valid", "valid", "x") == "train"

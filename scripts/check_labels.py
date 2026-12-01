@@ -54,7 +54,7 @@ def report(name: str, stats: dict[str, Counter], names: dict[int, str]) -> list[
 def check_sources(class_map: dict) -> list[str]:
     warnings = []
     for source, cfg in class_map["sources"].items():
-        raw, remapped = resolve_path(RAW_DIR) / source, resolve_path(REMAPPED_DIR) / source
+        raw, remapped = resolve_path(RAW_DIR) / cfg.get("raw_from", source), resolve_path(REMAPPED_DIR) / source
         if raw.exists():
             report(f"{source} (raw)", count(raw), read_source_names(raw))
         if remapped.exists():

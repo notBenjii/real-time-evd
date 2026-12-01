@@ -14,6 +14,8 @@
 #   drop_others: true   -> wszystkie klasy spoza `map` usuwane (bez wypisywania ich nazw)
 #   keep_only_images_with: [klasy] -> zostają tylko zdjęcia z >= 1 taką ramką
 #   exclude: true       -> całe źródło pominięte (z komentarzem dlaczego)
+#   raw_from: <źródło>  -> te same pobrane dane co inne źródło (inne mapowanie, bez drugiego pobierania)
+#   use_subsets: [...]  -> tylko te podzbiory Roboflow (train/valid/test)
 # Klasa nieopisana = BŁĄD (python -m src.data.remap).
 #
 # REGUŁA ETYKIET:
@@ -38,7 +40,7 @@ merge:
 
 sources:
   night_vehicles:
-    roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: null}
+    roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: 27}   # v28 = te same zdjęcia x3 (augmentacja)
     domain: web
     model: vehicle
     split: train
@@ -53,12 +55,12 @@ sources:
       firetruck_flashing: siren_vehicle
       firetruck_off: siren_vehicle      # kogut wyłączony, ale widoczny -> nadal siren_vehicle
       firetruck_on: siren_vehicle
+      Emer: siren_vehicle               # audyt 2026-12-01: wszystkie 11 to karetki z włączonym kogutem
     drop: [car, rickshaw, Not Emer]
-    drop_with_warning: [Emer]           # niejasne – sprawdzić w audycie, czy to pojazdy z kogutem
     needs_audit: true
 
   jjmxm_beacons:
-    roboflow: {workspace: vehicles-23wsm, project: emergency-vehicles-jjmxm, version: null}
+    roboflow: {workspace: vehicles-23wsm, project: emergency-vehicles-jjmxm, version: 19}
     domain: web
     model: lightbar
     split: train
@@ -69,9 +71,11 @@ sources:
       flat beacon: lightbar
       long beacon: lightbar
     drop: []
+    val_from: null                      # valid/test Roboflow to klatki z tych samych nagrań co train
+                                        # (dedup: 82/98 prawie identycznych) -> wszystko do train
 
   emergency2_sirens:
-    roboflow: {workspace: aishwarya-s, project: emergency-2, version: null}
+    roboflow: {workspace: aishwarya-s, project: emergency-2, version: 1}
     domain: web
     model: lightbar
     split: train
@@ -79,12 +83,34 @@ sources:
       siren: lightbar
     drop_others: true                   # pojazdy, ludzie itd. – usuwamy
     keep_only_images_with: [lightbar]   # tylko zdjęcia z >= 1 kogutem
+    holdout: {val: 0.15, test: 0.10}    # koguty: walidacja i test z tego źródła (jjmxm cały w train)
+
+  emergency2_vehicles:                  # ten sam zbiór co emergency2_sirens – tym razem POJAZDY
+    roboflow: {workspace: aishwarya-s, project: emergency-2, version: 1}
+    raw_from: emergency2_sirens
+    domain: web
+    model: vehicle
+    split: train
+    map:
+      Ambulance: siren_vehicle
+      AMBULANCE: siren_vehicle
+      Emergency Vehicle: siren_vehicle
+      police-car: siren_vehicle
+      PoliceCar: siren_vehicle
+      firetruck: siren_vehicle
+      AmbulanceOff: siren_vehicle         # kogut wyłączony, ale widoczny
+      FireEngineOff: siren_vehicle
+    drop: [siren, Person, Car, Truck, Bus, Motorcycle, Bicycle]
+    keep_only_images_with: [siren_vehicle]  # 848 zdjęć ma oznaczone TYLKO koguty – pojazd byłby „tłem”
+    holdout: {val: 0.15}                    # walidacja pojazdów była za mała (38 zdjęć)
+    needs_audit: true                     # audyt: tylko pojazdy z WIDOCZNYM kogutem
 
   smarttraffic_test:
-    roboflow: {workspace: smarttrafficsignal, project: emergency_vehicles_detection, version: null}
+    roboflow: {workspace: smarttrafficsignal, project: emergency_vehicles_detection, version: 1}
     domain: web
     model: vehicle
     split: test                         # TYLKO test: „czy model działa w ogóle”; jakość na nagraniu
+    use_subsets: [valid, test]          # train v1 zawiera augmentację (obroty o 90°) – nie do testu
                                         # jury oceniamy na oznaczonych klatkach z kamer samochodowych
     map:
       ambulance: siren_vehicle
