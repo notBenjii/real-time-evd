@@ -1,0 +1,74 @@
+{
+  // Wersja schematu — chroni przed błędami parsowania, gdy rozbudujesz pipeline o nowe pola
+  "schema_version": "1.0",
+
+  // Metadane pliku źródłowego — pozwalają zespołowi AI przeliczać współrzędne i czas bez otwierania wideo
+  "video_info": {
+    "source_file": "dashcam_trasa_01.mp4", // Nazwa pliku wejściowego do powiązania wyników przy ewaluacji
+    "fps": 30.0,                           // Klatkaż nagrania (kluczowy do przeliczania klatek na czas i Hz)
+    "width": 1920,                         // Oryginalna szerokość w px (do denormalizacji ramek BBox)
+    "height": 1080,                        // Oryginalna wysokość w px (do denormalizacji ramek BBox)
+    "total_frames": 9000,                  // Łączna liczba klatek wideo (pozwala policzyć stopień odrzucenia tła)
+    "grid_shape": [9, 16]                  // Wymiar siatki [wiersze, kolumny] dla pola spatial_prob_grid
+  },
+
+  // Agregacja czasowa: ciągłe przedziały czasu, w których pre-pipeline widzi potencjalny pojazd
+  // Daje AI kontekst czasowy — pojedyncza klatka w sieci neuronowej nie widzi, czy lampa miga
+  "events": [
+    {
+      "event_id": "evt_001",               // Unikalny identyfikator zdarzenia w ramach jednego pliku wideo
+      "start_frame": 142,                  // Pierwsza klatka, w której pojawił się wiarygodny sygnał
+      "end_frame": 188,                    // Ostatnia klatka zdarzenia (pozwala AI wygładzać predykcje w oknie czasu)
+      "peak_frame": 156,                   // Klatka o najsilniejszym błysku (najlepsza do szybkiego podglądu)
+      "max_probability": 0.91,             // Szczytowe prawdopodobieństwo osiągnięte w trakcie całego zdarzenia
+      "dominant_color": "blue",            // Dominujący kolor: "blue" | "red" | "amber" (pomarańczowy = bonus TP)
+      "estimated_flash_hz": 3.4,           // Średnia częstotliwość błysków w całym zdarzeniu (stroboskop: ~2.5-6 Hz)
+      "priority_tier": "emergency_high"    // "emergency_high" (niebieski/czerwony) lub "amber_bonus" (laweta/koparka)
+    }
+  ],
+
+  // Lista wyłącznie tych klatek, które przeszły bramkę i zostały zapisane w folderze frames/
+  // Zamiast mielić 9000 klatek, model AI dostaje tylko wyselekcjonowane klatki-kandydatów
+  "candidate_frames": [
+    {
+      "frame_idx": 142,                    // Indeks klatki w oryginalnym MP4 (od 0) — potrzebny do końcowego raportu
+      "timestamp_ms": 4733,                // Znacznik czasu w ms (ułatwia synchronizację i debugowanie)
+      "image_path": "frames/frame_000142.jpg", // Ścieżka do pliku JPG (dużo szybsza i lżejsza niż Base64 w JSON)
+      "frame_probability": 0.86,           // Łączna ocena klatki (0.0-1.0) — może służyć jako waga w fuzji z wynikiem AI
+
+      // Sugerowany wycinek kadru [x1, y1, x2, y2] w skali 0.0-1.0 obejmujący światło + zapas na sylwetkę auta
+      // Daje AI możliwość wycięcia (crop) fragmentu z Full HD/4K zamiast skalowania całego kadru w dół,
+      // dzięki czemu daleki radiowóz nie zamienia się w kilka pikseli na wejściu sieci
+      "recommended_roi_norm": [0.42, 0.31, 0.68, 0.59],
+
+      // Szczegóły pojedynczych śledzonych plam światła widocznych na tej konkretnej klatce
+      "tracks": [
+        {
+          "track_id": 7,                   // Stałe ID źródła światła między klatkami (łączy błyski tego samego auta)
+          "color_class": "blue",           // Klasa koloru poświaty tego konkretnego punktu ("blue" | "red" | "amber")
+          "bbox_norm": [0.48, 0.36, 0.53, 0.40], // Znormalizowana ramka [x1, y1, x2, y2] samej lampy z poświatą
+          "velocity_px_per_frame": [1.4, -0.2],  // Wektor ruchu [dx, dy] — dowód spójnego przemieszczania się obiektu
+          "flash_freq_hz": 3.4,            // Chwilowa częstotliwość migania z ostatnich ~25 klatek tego tracka
+          "peak_brightness": 254,          // Maksymalna jasność rdzenia diody (0-255); odrzuca słabe odbicia
+          "halo_saturation": 218,          // Nasycenie koloru w otoczce poświaty (0-255); odrzuca białe reflektory
+          "crest_factor": 4.2,             // Stosunek jasności szczytowej do średniej — wysoki dla ostrych błysków LED
+          "track_prob": 0.86               // Prawdopodobieństwo (0.0-1.0) dla tej pojedynczej plamy światła
+        }
+      ],
+
+      // Rzadka mapa prawdopodobieństwa (9 wierszy x 16 kolumn = 144 strefy zamiast milionów pikseli)
+      // Daje: (1) gotowe dane pod wykres 3D płaszczyzny na prezentację, (2) mapę uwagi (spatial prior) dla AI
+      "spatial_prob_grid": [
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.4, 0.86, 0.72, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.51, 0.44, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      ]
+    }
+  ]
+}
