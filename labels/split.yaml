@@ -1,6 +1,10 @@
-# Podział NAGRAŃ: film z listy train (np. źródło negatywów, scripts/extract_frames.py)
+# Podział NAGRAŃ: film z listy train (np. źródło negatywów, scripts/mine_negatives.py)
 # nigdy nie trafia do testu i odwrotnie.
 test:
-- skrzyzowanie.mp4
+- 7W_P0cf2sDw.mp4
+- PF26L8FEIU8.mp4
+- VoVgi0P6z2k.mp4
+- ZYyXhVjlq5U.mp4
 - nagranie2.mp4
+- skrzyzowanie.mp4
 train: []

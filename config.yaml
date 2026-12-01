@@ -572,3 +572,5 @@ train:
       negatives_per_image: 1    # wycinki bez koguta (tło)
       min_visible: 0.4          # ramka w wycinku, jeśli widać >= 40% jej pola
       seed: 0
+      hard_negatives: "datasets/raw/hard_negatives/lightbar_crops"   # wycinki z fałszywych alarmów
+                                # (scripts/mine_negatives.py); dokładane do train; brak katalogu = nic
