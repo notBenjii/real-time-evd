@@ -3,6 +3,7 @@
     python -m src.beacon_a.run_standalone videos/film.mp4
     python -m src.beacon_a.run_standalone videos/film.mp4 --save-debug outputs/pre_ai_debug
     python -m src.beacon_a.run_standalone videos/film.mp4 --save-debug outputs/pre_ai_debug --debug-mode all
+    python -m src.beacon_a.run_standalone videos/film.mp4 --save-video outputs/pre_ai_debug.mp4
 
 Parametry: config.yaml (beacon_a.pre_ai, beacon_a.debug). Pliki zapisuje WYŁĄCZNIE ten skrypt.
 """
@@ -21,7 +22,7 @@ from typing import Any
 from src.config import DEFAULT_CONFIG_PATH, load_config
 
 from .contracts import CandidatePacket
-from .debug_view import DebugFrameWriter
+from .debug_view import DebugFrameWriter, write_debug_video
 from .pre_ai_config import PreAIConfig, active_profile, log_loaded_config
 from .pre_ai_pipeline import PipelineStats, PreAISession
 
@@ -115,6 +116,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--realtime", action="store_true", help="dekoduj w tempie nagrania")
     ap.add_argument("--save-debug", metavar="FOLDER", default=None, help="zapisuj klatki .jpg z wizualizacją")
     ap.add_argument("--debug-mode", choices=("peaks", "all"), default="peaks")
+    ap.add_argument("--save-video", metavar="PLIK.mp4", default=None,
+                    help="[debug-video] film z wizualizacją każdej klatki (drugie przejście po filmie)")
     ap.add_argument("--verbose", action="store_true", help="loguj każdy odebrany pakiet")
     return ap.parse_args()
 
@@ -183,6 +186,15 @@ def main() -> None:
     log_summary(session.stats, session.buffer_stats, received, time.perf_counter() - t0,
                 writer)
     log_event_table(recorder.events, session.stats.fps or cfg.base_fps, args.save_debug)
+    if args.save_video:
+        _save_video(args, cfg, config["beacon_a"]["debug"])
+
+
+def _save_video(args: argparse.Namespace, cfg: PreAIConfig, debug: dict[str, Any]) -> None:
+    """[debug-video] Film debug – osobne przejście, nie wpływa na statystyki powyżej."""
+    t0 = time.perf_counter()
+    n = write_debug_video(args.video, args.save_video, cfg, debug)
+    log.info("[debug-video] zapisano %s (%d klatek, %.1f s)", args.save_video, n, time.perf_counter() - t0)
 
 
 # =========================================================================== #

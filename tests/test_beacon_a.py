@@ -336,3 +336,29 @@ def test_beacon_a_code_rules():
             if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "print":
                 problems.append(f"{f.name}:{n.lineno} print()")
     assert not problems, problems
+
+
+# --------------------------------------------------------------------------- [white-flash]
+def _white_run(kind: str, seconds: float = 3.0) -> list[float]:
+    """Dzień, szare tło: biały prześwietlony błysk 3 Hz albo białe auto przejeżdżające raz."""
+    pipe = PreAIPipeline(W, H, FPS, PRE)
+    rng = np.random.default_rng(1)
+    probs = []
+    for i in range(int(seconds * FPS)):
+        img = np.clip(130 + rng.integers(0, 6, (H, W, 3)), 0, 255).astype(np.uint8)
+        if kind == "white_strobe" and (i / FPS * 3.0) % 1.0 < 0.4:
+            cv2.circle(img, LIGHT_XY, 5, (255, 255, 255), -1, cv2.LINE_AA)
+        elif kind == "white_car":
+            x = 20 + 8 * i
+            cv2.rectangle(img, (x, 120), (x + 60, 160), (245, 245, 245), -1)
+        probs.append(pipe.process_bgr(img, i) or 0.0)
+    return probs
+
+
+def test_white_washed_out_strobe_detected():
+    probs = _white_run("white_strobe")
+    assert max(probs) >= PRE.prob_threshold, "prześwietlony (biały) kogut 3 Hz powinien przekroczyć próg"
+
+
+def test_white_passing_car_ignored():
+    assert max(_white_run("white_car")) < 0.3, "białe auto przejeżdżające raz to nie kogut"

@@ -77,6 +77,8 @@ Wszystkie parametry: sekcja `beacon_a` w `config.yaml` (`pre_ai` – kaskada, `p
 | `pre_ai_config.py` | `PreAIConfig` – wczytywanie `beacon_a.pre_ai`, walidacja kluczy |
 | `gate.py`, `scene.py` | Etap 1: bramka pikselowa, oświetlenie (noc/zmierzch/dzień), ruch kamery |
 | `blobs.py`, `tracker.py`, `track_state.py` | Etap 2: plamy Core+Halo, tory z kompensacją ego-motion, ocena |
+| `white_flash.py` | białe (prześwietlone) błyski: wolne tło + powtórzone zapalenia w tym samym miejscu (`CHANGES_motion_verify.md`) |
+| `track_state.py` → `_motion_verify` | weryfikacja ruchu błysków: liczba błysków + spójność trajektorii (`CHANGES_motion_verify.md`) |
 | `flicker_analysis.py`, `relations.py` | półokresy + FFT, wielobłyski; belka, wig-wag, odbicia |
 | `roi.py`, `contracts.py` | Etap 3: zdarzenia, kwadratowy ROI; `CandidatePacket`, `RealtimePeakBuffer` |
 | `run_standalone.py`, `debug_view.py` | test samego Pre-AI: tabela zdarzeń, `--save-debug` (JPG) |
