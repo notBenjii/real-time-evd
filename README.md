@@ -99,6 +99,24 @@ FPS całego pipeline'u (w wierszach zbiorczych – najgorszy). `evaluation.bound
 pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
 (`scripts/make_synthetic_video.py`) od razu zapisuje swoje etykiety.
 
+## Ściąga: skrypty do codziennej pracy
+
+| co | polecenie |
+|---|---|
+| modele z GitHub Releases | `bash scripts/get_models.sh` (`--reports` = też wykresy treningów) |
+| nowe filmy z linków | wpisz w `videos/links.txt` → `python scripts/fetch_videos.py` |
+| oznaczanie po kolei | `python scripts/label_queue.py` (klawisze: spacja, `+`/`-` tempo, `m` podejrzane, `s`/`e` przedział, `n`/`h` cały film bez koguta, `q`) |
+| wszystkie filmy + KPI + arkusze alarmów | `bash scripts/check_quality.sh` (`--variant A/B/C`, `--only a,b`, `--max-frames N`) |
+| tylko przebieg (z wideo i wyjaśnieniami) | `bash scripts/run_all.sh` |
+| co system uważa za kogut (na nagraniu) | `python -m src.pipeline.run_video videos/film.mp4 --mode live --explain` |
+| sama część A | `python scripts/eval_part_a.py videos/a.mp4 videos/b.mp4 [--profile cctv]` |
+| negatywy z filmów bez koguta | `python scripts/extract_frames.py` |
+| ponowny trening + eksport | `bash scripts/retrain.sh vehicle` (albo `lightbar`; `--trial` = próbnie) |
+| liczby na slajdy | `python scripts/presentation_stats.py` → `outputs/presentation/stats_*.md` |
+
+Warianty: **A** = obecny config, **B** = + model kogutów wymagany (mniej fałszywych alarmów),
+**C** = B + `on_delay_s: 0.5` (jeszcze mniej fałszywych, późniejszy alarm). Stan prac: `docs/PLAN.md`.
+
 ## Architektura (kaskada)
 
 ```

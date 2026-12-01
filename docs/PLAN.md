@@ -41,38 +41,42 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
   `device_full: GPU`. Wąskie gardło: synchroniczne kodowanie wideo w głównej pętli.
 - ✅ Kodowanie wideo w osobnym wątku z kolejką (pkt 11): +54–59% FPS z wideo (docs/BENCHMARKS.md, sekcja 3)
 
-## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
-- `vehicle_model` → `siren_vehicle` (pełna klatka + wycinki), `lightbar_model` → `lightbar`
-  (TYLKO ciasne wycinki ROI). Osobne ścieżki, urządzenia, progi (config: `detector.models`).
-- Teraz: `vehicle_model` = tymczasowo COCO (car/bus/truck, traffic_light → suppress),
-  `lightbar_model` wyłączony do czasu treningu.
+## Modele (DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
+- ✅ Wytrenowane i w GitHub Releases (`models-2026-12-01`, `bash scripts/get_models.sh`):
+  `lightbar_model` → `lightbar` (test mAP50 0,79; tylko ciasne wycinki ROI, imgsz 384),
+  `vehicle_model` → `siren_vehicle` (test mAP50 0,81 na smarttraffic).
+- ✅ Model kogutów + `cascade.require_lightbar`: dashcam bez koguta 40% → 8% fałszywych klatek
+  (wariant B), z `on_delay_s: 0.5` → 1,7% (wariant C), kosztem późniejszego alarmu.
+- ⏳ Decyzja: domyślny wariant (B / C) – po przeglądzie wyników na nagraniach z `videos/links.txt`.
+- ⚠️ `vehicle_model` uczony BEZ negatywów myli zwykłe auta z uprzywilejowanymi → na razie
+  domyślnie COCO. 🔜 Następny trening: z negatywami z naszych nagrań.
 - Później (opcjonalnie): pseudo-etykiety brakującej klasy + audyt → wspólny model 2-klasowy.
 
-## Dane (Mac) – kolejność (narzędzia ✅, dane ⏳)
-Źródła: night_vehicles (vehicle/train), jjmxm_beacons + emergency2_sirens (lightbar/train),
-smarttraffic_test (vehicle/test). Kolejność:
-`download` → `remap` → `audit_dataset` → `merge --model` → `dedup` (automatycznie w train) →
-`check_labels --merged` → `train --model ... --trial` → `train` → `export --model` → `benchmark_devices`.
-1. ⏳ Wersje zbiorów (`version: null` w `data/class_map.yaml`) – do ustalenia przed pobraniem.
-2. Pobranie → `src.data.remap` (klasa nieopisana = błąd) → **audyt**:
-   `scripts/audit_dataset.py` (siatki 10x10 miniatur z ID ramek i pytaniem kontrolnym)
-   → `data/bad_boxes/<źródło>.txt` → `src.data.merge` (usuwa złe ramki / całe zdjęcia).
-3. Scalanie z oversamplingiem wg domeny (`merge.oversample` w class_map: dashcam x3).
-   Podział train/val WEDŁUG ŹRÓDŁA; negatywy 15–20% (dużo nocnych, trudne: migające sygnalizatory);
-   `scripts/check_labels.py` (ostrzeżenie: siren_vehicle bez lightbar = nieoznaczone koguty).
-4. Metadane on/off (`lightbar_state`) → testy: zgaszony kogut ⇒ `emergency_active = false`.
+## Dane (Mac) – kolejność
+✅ Zbiory (wersje w `data/class_map.yaml`): night_vehicles v27 + pojazdy z emergency-2 (vehicle/train),
+jjmxm v19 + emergency-2 siren (lightbar/train), smarttraffic v1 valid+test (vehicle/test).
+`download` → `remap` (wielokąty → ramki) → `audit_dataset` → `merge --model` (holdout, `val_from: null`
+dla jjmxm – przeciek klatek) → `dedup` → `check_labels --merged` → `train` → `export`.
+- ⏳ Audyt `emergency2_vehicles` (7 stron w `outputs/audit/`) → `data/bad_boxes/`.
+- 🔜 **Negatywy z naszych nagrań** (cel 15–20% zbioru, dużo nocnych):
+  `fetch_videos.py` (`videos/links.txt`) → `label_queue.py` (`n`/`h` = bez koguta) →
+  `extract_frames.py` (1 kl./s, `labels/split.yaml`: film treningowy nigdy w teście) → `retrain.sh`.
+- Później: klatki z nagrań z kogutem (pseudo-etykiety naszym modelem + poprawka), augmentacje
+  dashcam (`src/data/augment.py`: OSD, odbicia w szybie, krople, szerokokątne), `visual_check.py`.
 
-## Trening (Mac, `device="mps"`)
-1. Próbny przebieg `epochs=3` (pomiar czasu epoki), potem `yolo11n.pt`, imgsz=640, epochs=60,
-   batch=16, patience=15, fliplr=0.5, mosaic=1.0 + augmentacje (`src/data/augment.py`, z poprawnym
-   przeliczaniem ramek): szerokokątne zniekształcenie, noc, rozbłyski, downscale→upscale, rozmycie,
-   JPEG, **sztuczny OSD** (losowa data/godzina/prędkość w rogu), **odbicia w szybie**, **krople deszczu**.
-2. Ocena: mAP50 per klasa + `scripts/visual_check.py` (siatka predykcji na val i klatkach z filmów).
-3. Eksport FP16 + INT8 (NNCF) → podmiana w `models/` i `config.yaml` → benchmark CPU/GPU/NPU.
-4. `scripts/extract_frames.py` (1 kl./s) → wstępne etykiety naszym modelem → poprawka → dotrenowanie.
-   Filmy treningowe NIGDY w teście (`labels/split.yaml`). `scripts/rank_suspicious.py` do audytu.
-5. Jeśli `detect_roi` < pełna klatka: dotrenowanie na wycinkach (`make_roi_dataset.py`).
+## Ocena jakości (narzędzia ✅)
+- `scripts/check_quality.sh` = `run_all.sh` (wszystkie filmy, warianty A/B/C) + `eval_video.py`
+  (KPI oznaczonych) + `review_alarms.py` (arkusze miniatur alarmów, fałszywe alarmy na godzinę).
+- `scripts/eval_part_a.py` – sama część A; `docs/PART_A_FINDINGS.md` – zadania dla części A
+  (białe stroboskopy niewidoczne dla bramki, migotanie przez drzewa, kalibracja `track_prob`).
+- Tryb „wyjaśnij” (`--explain`): na nagraniu każdy kandydat z werdyktem i powodem.
+- `scripts/presentation_stats.py` – liczby na slajdy (modele, FPS, KPI, FA/h, lejek przed/po kaskadzie).
+- ⏳ Więcej oznaczonych nagrań z kogutem (dziś 1 z kogutem, mało do strojenia progów).
+
+## Laptop demo (Intel Core Ultra 7 165U, Ubuntu) – ⏳ nic jeszcze nie uruchomione
+`setup_laptop.sh` → `get_models.sh` → `check_env.py` (GPU/NPU) → `offline_smoke_test.sh` →
+`benchmark_devices.py` / `benchmark_pipeline.py` → `check_quality.sh --device GPU`.
 
 ## Później
-- Strojenie progów (`tune_thresholds.py`), `benchmark_devices.py`, `presentation_stats.py`
+- Strojenie progów (`tune_thresholds.py`) na większej liczbie oznaczonych nagrań
 - Opcjonalnie: klasyfikator cech ONNX/OpenVINO, audio (YAMNet), DL Streamer, VLM jako weryfikator
