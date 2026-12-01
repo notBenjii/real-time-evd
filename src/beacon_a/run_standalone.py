@@ -18,11 +18,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.config import load_config
+from src.config import DEFAULT_CONFIG_PATH, load_config
 
 from .contracts import CandidatePacket
 from .debug_view import DebugFrameWriter
-from .pre_ai_config import PreAIConfig
+from .pre_ai_config import PreAIConfig, log_loaded_config
 from .pre_ai_pipeline import PipelineStats, PreAISession
 
 log = logging.getLogger(__name__)
@@ -157,6 +157,7 @@ def main() -> None:
     args = parse_args()
     config = load_config(args.config)
     cfg = _pre_ai_config(config, args)
+    log_loaded_config(cfg, str(args.config or DEFAULT_CONFIG_PATH))
     recorder = PacketRecorder(None)
     writer_th, writer = _start_writer(args, config["beacon_a"]["debug"], cfg, recorder)
     t0, received = time.perf_counter(), 0

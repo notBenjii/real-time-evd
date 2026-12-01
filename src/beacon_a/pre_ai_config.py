@@ -5,6 +5,7 @@ do jednej płaskiej klasy. Brakujący albo nieznany klucz = czytelny błąd przy
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ BLUE, RED, AMBER = 0, 1, 2
 COLORS = (BLUE, RED, AMBER)
 COLOR_KEYS = ("blue", "red", "amber")          # indeks = stała koloru powyżej
 NIGHT, DUSK, DAY = "night", "dusk", "day"
+
+log = logging.getLogger(__name__)
 
 Pair = tuple[float, float]
 
@@ -221,6 +224,22 @@ def load_pre_ai_config(path: str | Path | None = None, overrides: dict[str, Any]
     from src.config import load_config, merge_overrides
 
     return PreAIConfig.from_config(merge_overrides(load_config(path), overrides))
+
+
+def log_loaded_config(cfg: PreAIConfig, source: str, fps: float | None = None) -> None:
+    """Loguje kluczowe progi WCZYTANE z config.yaml – od razu widać, jaki config (i kod) działa."""
+    f = fps or cfg.base_fps
+    log.info("Pre-AI: parametry z %s (beacon_a.pre_ai), FPS %.2f", source, f)
+    log.info("  oświetlenie : night < %.0f, day > %.0f (histereza %.0f), pomiędzy = dusk",
+             cfg.luma_night, cfg.luma_day, cfg.luma_hysteresis)
+    log.info("  Etap 1      : jump_thr=%d, v_min=%d, min_px=max(%d, %.0e x pole pasa), hold=%.2f s (%d kl.)",
+             cfg.gate_jump_thr, cfg.gate_v_min, cfg.gate_min_px_abs, cfg.gate_min_px_frac,
+             cfg.hold_seconds, round(cfg.hold_seconds * f))
+    log.info("  Etap 2      : track_max_age=%.2f s (%d kl.), okno FFT %.2f s, dzień: niebieska poświata S>=%d",
+             cfg.track_max_miss_s, round(cfg.track_max_miss_s * f), cfg.track_window_s, cfg.day_blue_halo_s_min)
+    log.info("  filtry      : red bez rdzenia i SNR<%.1f -> x%.2f, para gdy SNR>=%.1f, odbicie gdy dy>%.2f H i ciemniej",
+             cfg.red_lowsnr_snr, cfg.red_lowsnr_penalty, cfg.pair_min_snr, cfg.refl_min_dy_frac)
+    log.info("  Etap 3      : prob_threshold=%.2f, ego deadzone %.1f px", cfg.prob_threshold, cfg.ego_deadzone_px)
 
 
 def _flatten(section: dict[str, Any]) -> dict[str, Any]:

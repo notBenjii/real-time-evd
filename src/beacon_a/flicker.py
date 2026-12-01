@@ -22,7 +22,7 @@ from src.types import BeaconCandidate, BeaconFeatures, Box
 
 from .blobs import HSV_MAX
 from .contracts import LightTrack
-from .pre_ai_config import PreAIConfig
+from .pre_ai_config import PreAIConfig, log_loaded_config
 from .pre_ai_pipeline import PreAIPipeline
 
 log = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ class FlickerBeaconSource(BeaconSource):
     def configure(self, fps: float, static_mask: StaticMask | None) -> None:
         super().configure(fps, static_mask)
         self.pipeline = None                              # rozmiar klatki poznamy przy pierwszej
+        log_loaded_config(self.pre_ai, "config.yaml (beacon_a)", fps)
 
     def reset(self) -> None:
         """Czyści historię torów przed nowym filmem."""

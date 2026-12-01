@@ -83,6 +83,14 @@ def test_config_rejects_missing_and_unknown_keys():
         PreAIConfig.from_section(section)
 
 
+def test_loaded_config_is_logged(caplog):
+    caplog.set_level("INFO", logger="src.beacon_a.pre_ai_config")
+    FlickerBeaconSource(CFG).configure(FPS, None)
+    text = caplog.text
+    assert "config.yaml" in text and f"day > {PRE.luma_day:.0f}" in text
+    assert f"track_max_age={PRE.track_max_miss_s:.2f}" in text and f"jump_thr={PRE.gate_jump_thr}" in text
+
+
 def test_factory_creates_flicker_source():
     assert isinstance(create_beacon_source(CFG), FlickerBeaconSource)
 
