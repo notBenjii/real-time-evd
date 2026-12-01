@@ -117,6 +117,22 @@ pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
 Warianty: **A** = obecny config, **B** = + model kogutów wymagany (mniej fałszywych alarmów),
 **C** = B + `on_delay_s: 0.5` (jeszcze mniej fałszywych, późniejszy alarm). Stan prac: `docs/PLAN.md`.
 
+## Strojenie progów i klasyfikator cech (na oznaczonych nagraniach)
+
+```bash
+python scripts/tune_thresholds.py                     # siatka z config.yaml -> tuning.grid; wynik: best.yaml
+bash scripts/run_all.sh --no-video                    # przebiegi z debug.jsonl
+python scripts/collect_features.py outputs/all_<czas>/* --thumbs   # cechy kandydatów -> data/features/*.csv
+python scripts/train_feature_classifier.py data/features/features_*.csv   # -> models/feature_classifier/
+```
+
+`tune_thresholds.py`: każda kombinacja z `tuning.grid` = przebieg na każdym oznaczonym filmie; wybór
+= najwyższe F1 przy ograniczeniach `tuning.max_*` (fałszywe alarmy, TTAL, przegapione przedziały).
+Klasyfikator cech: etykiety wstępne z `labels/` (1 = w przedziale migania – słaba, warto przejrzeć
+miniatury i poprawić `label` + `label_source: manual`; 0 = pewna). Regresja logistyczna (sklearn
+tylko przy treningu) zapisana jako model OpenVINO; włączenie: `feature_classifier.mode: model`.
+Ocena przy treningu: podział według filmu (żaden film naraz w treningu i teście).
+
 ## Architektura (kaskada)
 
 ```

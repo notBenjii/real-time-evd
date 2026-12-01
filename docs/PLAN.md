@@ -44,6 +44,12 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
 - ✅ CI (GitHub Actions): pytest + smoke test na każdym PR; nocny film syntetyczny
   (`make_synthetic_video.py --night`) daje alarm przy DOMYŚLNYM configu – test regresji detekcji
 
+- ✅ `scripts/tune_thresholds.py`: siatka progów (`tuning.grid`) -> F1 / FA / TTAL / FPS, wybór przy
+  ograniczeniach, `best.yaml` – czeka na oznaczone nagrania
+- ✅ Klasyfikator cech (`mode: model`): `collect_features.py` (debug.jsonl + labels -> CSV, miniatury),
+  `train_feature_classifier.py` (LogisticRegression -> OpenVINO IR, ocena wg filmu),
+  wektor cech `src/fusion/feature_vector.py` – czeka na oznaczone nagrania
+
 ## Modele (DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - ✅ Wytrenowane i w GitHub Releases (`models-2026-12-01`, `bash scripts/get_models.sh`):
   `lightbar_model` → `lightbar` (test mAP50 0,79; tylko ciasne wycinki ROI, imgsz 384),
@@ -82,4 +88,5 @@ dla jjmxm – przeciek klatek) → `dedup` → `check_labels --merged` → `trai
 
 ## Później
 - Strojenie progów (`tune_thresholds.py`) na większej liczbie oznaczonych nagrań
-- Opcjonalnie: klasyfikator cech ONNX/OpenVINO, audio (YAMNet), DL Streamer, VLM jako weryfikator
+- Trening klasyfikatora cech (`mode: model`) na oznaczonych nagraniach – narzędzia gotowe
+- Opcjonalnie: audio (YAMNet), DL Streamer, VLM jako weryfikator

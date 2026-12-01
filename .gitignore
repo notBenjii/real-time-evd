@@ -36,3 +36,6 @@ runs/
 
 # Wyniki trybu debug części A (run_standalone --save-debug/--save-video)
 src/beacon_a/debug_output/
+
+# Cechy kandydatów i miniatury (scripts/collect_features.py) – duże, generowane
+data/features/
