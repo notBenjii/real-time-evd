@@ -152,7 +152,10 @@ class PreAIBeaconSource(BeaconSource):
         - amber: lawety, kierunkowskazy, latarnie sodowe; sam nie jest kogutem uprzywilejowanym –
           zostaje tylko przy niebieskim/czerwonym kandydacie w promieniu amber_near_frac x szerokość,
         - red w nocy: tylne lampy i STOP aut (LED PWM, zasłanianie) migają bez rytmu – wymagamy czystości
-          widmowej >= night_red_min_purity albo wielobłysku / naprzemienności z inną lampą (wig-wag).
+          widmowej >= night_red_min_purity albo wielobłysku / naprzemienności z inną lampą (wig-wag),
+        - red zawsze: błysk koguta to impuls (crest_factor = szczyt/średnia >= red_min_crest), a tylna lampa
+          świeci cały czas i tylko chwilami jest zasłaniana (crest ~1.1–1.5). Pomiar na wozie strażackim:
+          koguty 2.0–4.2, tylne lampy aut 1.1–1.5.
         """
         p = self.params
         colored = [c for c in cands if c.features.color in ("blue", "red")]
@@ -167,6 +170,8 @@ class PreAIBeaconSource(BeaconSource):
             rhythmic = (f.flicker_score or 0.0) >= p["night_red_min_purity"] or f.get("is_multi_flash") \
                 or (f.get("wigwag_corr") or 0.0) < p["night_red_wigwag_r"]
             if f.color == "red" and light_mode == "night" and not rhythmic:
+                continue
+            if f.color == "red" and (f.get("crest_factor") or 0.0) < p["red_min_crest"]:
                 continue
             kept.append(c)
         return kept

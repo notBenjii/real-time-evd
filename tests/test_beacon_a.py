@@ -426,11 +426,13 @@ def _cand(color, x, purity=None, **extra):
     ([_cand("amber", 100)], "day", []),                                  # sam pomarańczowy → odpada
     ([_cand("amber", 100), _cand("blue", 150)], "day", ["amber", "blue"]),  # przy niebieskim → zostaje
     ([_cand("amber", 100), _cand("blue", 600)], "day", ["blue"]),        # niebieski daleko → amber odpada
-    ([_cand("red", 100, purity=0.1)], "night", []),                      # czerwony w nocy bez rytmu → odpada
-    ([_cand("red", 100, purity=0.1)], "day", ["red"]),                   # w dzień reguła nie działa
-    ([_cand("red", 100, purity=0.8)], "night", ["red"]),                 # czysty rytm → zostaje
-    ([_cand("red", 100, is_multi_flash=True)], "night", ["red"]),        # wielobłysk → zostaje
-    ([_cand("red", 100, wigwag_corr=-0.8)], "night", ["red"]),           # naprzemienność (wig-wag) → zostaje
+    ([_cand("red", 100, purity=0.1, crest_factor=3.0)], "night", []),    # czerwony w nocy bez rytmu → odpada
+    ([_cand("red", 100, purity=0.1, crest_factor=3.0)], "day", ["red"]), # w dzień reguła rytmu nie działa
+    ([_cand("red", 100, purity=0.8, crest_factor=3.0)], "night", ["red"]),  # czysty rytm → zostaje
+    ([_cand("red", 100, is_multi_flash=True, crest_factor=3.0)], "night", ["red"]),  # wielobłysk → zostaje
+    ([_cand("red", 100, wigwag_corr=-0.8, crest_factor=3.0)], "night", ["red"]),     # wig-wag → zostaje
+    ([_cand("red", 100, purity=0.8, crest_factor=1.2)], "day", []),      # tylna lampa (świeci stale) → odpada
+    ([_cand("blue", 100, crest_factor=1.2)], "day", ["blue"]),           # reguła crest tylko dla czerwonego
 ])
 def test_color_rules(cands, mode, kept):
     src = PreAIBeaconSource(CFG)

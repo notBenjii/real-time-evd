@@ -83,6 +83,8 @@ beacon_a:
   amber_needs_blue_red: true  # pomarańczowy tylko jako bonus: kandydat tylko przy niebieskim/czerwonym obok
   amber_near_frac: 0.1        # „obok” = w promieniu 10% szerokości klatki
   night_red_min_purity: 0.45  # w nocy czerwony tylko z wyraźnym rytmem (tylne lampy / STOP migają bez rytmu)…
+  red_min_crest: 1.8         # czerwony tylko jako impuls (szczyt/średnia jasności); tylna lampa świeci stale
+                             # i bywa zasłaniana (1.1–1.5), koguty wozu strażackiego 2.0–4.2
   night_red_wigwag_r: -0.35   # …albo naprzemienny z inną lampą (korelacja poniżej) lub wielobłysk
   pre_ai_overrides: {}      # płaskie nadpisania pól PreAIConfig ponad pre_ai/profil, np. {roi_y1: 0.8}
   profile: null             # null = ustawienia domyślne (kamera samochodowa); "cctv" = profil niżej
