@@ -94,6 +94,7 @@ class PreAIBeaconSource(BeaconSource):
         self.pipeline: PreAIPipeline | None = None
         self.stats = PipelineStats()
         self.vehicle_first_active = False             # czy pętla podaje dachy pojazdów (set_focus_rois)
+        self.pending: dict[int, tuple[float, int]] = {}  # poczekalnia: track_id -> (od kiedy, ostatnia klatka)
 
     def set_focus_rois(self, rois: list) -> None:
         """Pętla z ścieżką „pojazd najpierw” woła to co klatkę – dopiero wtedy działa roof_only."""
@@ -119,13 +120,27 @@ class PreAIBeaconSource(BeaconSource):
         if packet is None:                            # brak błysku albo pewność klatki < min_frame_prob
             ran = self.stats.stage2_frames > analysed  # tracker pracował w tej klatce (bramka otwarta)
             focus = self._focus_candidates(frame_id, w, h) if ran and self.focus_rois else []
-            return self._color_rules(focus, self.pipeline.scene.mode, w)
+            return self._confirm(self._color_rules(focus, self.pipeline.scene.mode, w), frame_id, timestamp_s)
         extra = {"frame_probability": packet.frame_probability, "light_mode": packet.light_mode,
                  "active_event_id": packet.active_event_id}
         cands = self._roof_only([track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra)
                                  for t in packet.tracks if self._keep(t, self.params["min_track_prob"])],
                                 packet.light_mode)
-        return self._color_rules(cands, packet.light_mode, w)
+        return self._confirm(self._color_rules(cands, packet.light_mode, w), frame_id, timestamp_s)
+
+    def _confirm(self, cands: list[BeaconCandidate], frame_id: int, t: float) -> list[BeaconCandidate]:
+        """Poczekalnia przed kaskadą/YOLO: nowy tor czeka beacon_a.confirm_s i musi przez ten czas przechodzić
+        wszystkie filtry Pre-AI (przerwa najwyżej confirm_gap_frames klatek). Tor, który w poczekalni zniknął
+        albo odpadł (fałszywka po 1. mignięciu), wypada z kolejki, zanim YOLO go zobaczy."""
+        wait, gap = self.params["confirm_s"], self.params["confirm_gap_frames"]
+        self.pending = {tid: v for tid, v in self.pending.items() if frame_id - v[1] <= gap}
+        out = []
+        for c in cands:
+            since = self.pending.get(c.track_id, (t, frame_id))[0]
+            self.pending[c.track_id] = (since, frame_id)
+            if t - since >= wait:
+                out.append(c)
+        return out
 
     def _color_rules(self, cands: list[BeaconCandidate], light_mode: str, w: int) -> list[BeaconCandidate]:
         """Reguły kolorów: pomarańczowy tylko jako bonus, czerwony w nocy tylko z wyraźnym rytmem.
@@ -166,11 +181,15 @@ class PreAIBeaconSource(BeaconSource):
         return [c for c in cands if any(roi.contains_point(*c.box.center) for roi in self.focus_rois)]
 
     def _keep(self, track: LightTrack, min_prob: float) -> bool:
-        """Próg pewności, bez odbić i tylko światła, które naprawdę migają: >= min_flashes błysków
-        albo zmierzony rytm (FFT). Liście/niebo między gałęziami, odblaski i znaki mrugają raz-dwa przy ruchu
-        kamery – kogut miga rytmicznie."""
+        """Próg pewności, bez odbić i tylko światła, które naprawdę migają: >= min_flashes błysków.
+        Jedno-dwa mignięcia nie dają kontekstu (niebo między gałęziami, odblask, znak przy ruchu kamery),
+        a z tak młodego toru wychodził UNSURE, który YOLO potwierdzało. FFT z 1–2 błysków też nie jest rytmem.
+        Tor niewidziany dłużej niż max_missed_s ma nieaktualną pozycję (auto odjechało) – ramka zostałaby
+        na drodze ZA autem, więc go nie oddajemy."""
+        fps = self.pipeline.fps if self.pipeline else 30.0
         return (track.track_prob >= min_prob and not (self.params["skip_reflections"] and track.is_reflection)
-                and (track.flash_count >= self.params["min_flashes"] or track.fft_hz > 0))
+                and track.flash_count >= self.params["min_flashes"]
+                and track.missed_frames <= self.params["max_missed_s"] * fps)
 
     def _focus_candidates(self, frame_id: int, w: int, h: int) -> list[BeaconCandidate]:
         """Klatka poniżej min_frame_prob: tory leżące na dachu pewnego pojazdu (focus_rois)."""
