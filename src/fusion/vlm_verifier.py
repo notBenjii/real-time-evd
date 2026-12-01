@@ -90,6 +90,8 @@ class VlmVerifier:
         if self.enabled:
             factory = backend_factory or GenAIBackend
             threading.Thread(target=self._worker, args=(factory,), name="vlm-verifier", daemon=True).start()
+            if params.get("wait_for_load_s"):
+                self.wait_idle(params["wait_for_load_s"])   # start przed filmem, nie w trakcie
 
     def update(self, frame: np.ndarray, timestamp_s: float,
                vehicles: list[EmergencyVehicle]) -> tuple[list[EmergencyVehicle], list[EmergencyVehicle]]:

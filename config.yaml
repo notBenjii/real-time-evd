@@ -487,6 +487,9 @@ vlm_verifier:
   max_new_tokens: 5
   recheck_s: 3.0            # trwający alarm sprawdzamy ponownie co tyle sekund (czasu filmu)
   queue_size: 2             # zadania czekające na model; pełna kolejka = pytamy później
+  wait_for_load_s: 120      # przed 1. klatką czekamy na wczytanie modelu (jak rozgrzewka detektora –
+                            # nie wlicza się do FPS; bez tego szybki benchmark kończy się, zanim model
+                            # odpowie). 0 = nie czekaj (wynik zależy od tempa przetwarzania)
 
 # --- Audio (opcjonalnie) ------------------------------------------------------
 audio:
