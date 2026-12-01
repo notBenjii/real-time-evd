@@ -1,6 +1,7 @@
 # Tylko to, co potrzebne do URUCHOMIENIA pipeline'u (laptop Intel, offline).
 # Zakaz: ultralytics, torch, sklearn w runtime.
 openvino>=2025.0
+openvino-genai>=2025.0   # weryfikator VLM (opcjonalny; bez pakietu weryfikator się wyłącza)
 av>=14.0
 opencv-python>=4.10   # z GUI: okno trybu live (cv2.imshow); bez GUI -> fallback ffplay
 numpy>=1.26,<3
