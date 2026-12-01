@@ -86,6 +86,13 @@ uruchamia tryb live w osobnym procesie.
 
 ## Ewaluacja KPI
 
+> **Porównania i strojenie tylko w trybie powtarzalnym** (`run_video.py --deterministic`; domyślnie
+> w `run_all.sh`, `check_quality.sh`, `tune_thresholds.py`, kroku KPI `demo_check.sh`). Bez niego
+> pełna klatka jest odbierana asynchronicznie „gdy gotowa”, więc ten sam film i config dają inne
+> zdarzenia przy innym obciążeniu komputera (np. dwa filmy liczone naraz) – zdarzenia na granicy progów
+> pojawiają się i znikają, a różnica między wariantami miesza się z szumem. Tryb asynchroniczny zostaje
+> do demo i pomiaru FPS.
+
 ```bash
 python scripts/label_intervals.py videos/film.mp4     # oznacz przedziały migania -> labels/film.json
 python -m src.pipeline.run_video videos/film.mp4      # przebieg -> outputs/film_<czas>/
