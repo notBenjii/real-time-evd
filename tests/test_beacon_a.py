@@ -383,3 +383,19 @@ def test_roof_only_keeps_candidates_on_vehicle_roof(roof_only, rois, expect_any)
     assert bool(cands) is expect_any
     if roof_only and cands:
         assert all(any(Box(*r).contains_point(*c.box.center) for r in rois) for c in cands)
+
+
+# --------------------------------------------------------------------------- białe błyski tylko w dzień / o zmierzchu
+@pytest.mark.parametrize("modes,expect_white", [(["day", "dusk"], False), (["day", "dusk", "night"], True)])
+def test_white_flashes_ignored_at_night(modes, expect_white):
+    cfg = dataclasses.replace(PRE, white_modes=tuple(modes))
+    pipe = PreAIPipeline(W, H, FPS, cfg)
+    saw_white = False
+    for i in range(int(3 * FPS)):
+        frame = np.full((H, W, 3), 15, np.uint8)                       # noc: bardzo ciemno
+        if (i / FPS * 4) % 1.0 < 0.5:
+            cv2.circle(frame, LIGHT_XY, 8, (255, 255, 255), -1)        # biały błysk 4 Hz (jak reflektor/stroboskop)
+        pipe.process_bgr(frame, i)
+        saw_white |= any(t.color == 3 for t in pipe.tracker._tracks.values())
+    assert pipe.scene.mode == "night"
+    assert saw_white is expect_white

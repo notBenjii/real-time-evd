@@ -235,6 +235,8 @@ beacon_a:
       mv_first_flash_score: [0.5, 0.75]  # rytm 1. i 2. błysku, zanim znana jest częstotliwość (szybka reakcja)
     white:                  # [white-flash] białe, prześwietlone błyski (dzień, odległość, kompresja)
       white_enabled: true
+      white_modes: [day, dusk]    # tryby oświetlenia z białymi błyskami; w nocy (night) to reflektory –
+                                  # pomiar: nocne nagrania bez koguta 88% -> 21% klatek z alarmem (z roof_only)
       white_gate_min_px: 4        # bramka otwiera się od tylu pikseli białych błysków
       white_v_min: 230            # plama: prześwietlony piksel (linie na jezdni / lakier ~200-220 -> FP)...
       white_s_max: 110            # ...mało nasycony (nasycone -> kanały blue/red/amber)...
