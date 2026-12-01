@@ -462,6 +462,7 @@ output:
   video_preset: "veryfast"  # dla libx264
   crf: 23                   # dla libx264
   hw_bitrate: 8000000       # dla koderów sprzętowych [bit/s]
+  video_queue_size: 8       # kolejka do wątku kodera wideo (pętla czeka, gdy pełna – nic nie ginie)
   fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
   jsonl_buffer_lines: 200
   debug_jsonl: true         # debug.jsonl: dla każdej klatki z kandydatami powód decyzji
@@ -471,20 +472,31 @@ output:
     show_rejected: false
     show_mask: true         # zarys maski statycznej (OSD, maska auta)
     alarm_banner: true      # duży napis EMERGENCY przy alarmie
+    explain: false          # tryb „wyjaśnij”: KAŻDY kandydat części A z werdyktem i powodem
+                            # (CLI: --explain; frontend: przełącznik w panelu bocznym)
     show_classes: [car, bus, truck, traffic_light, siren_vehicle, lightbar]
     colors:                 # BGR per rola
       vehicle: [0, 200, 0]
       alarm: [0, 0, 255]
-      lightbar: [0, 200, 255]
+      lightbar: [255, 230, 0]          # turkusowy (BGR) – inny niż żółty „odrzucony”
       suppress: [200, 200, 200]
       candidate: [255, 150, 0]
       mask: [255, 0, 255]
+      explain_alarm: [0, 0, 255]        # tryb „wyjaśnij”: kogut -> alarm
+      explain_rejected: [0, 220, 255]   # możliwy kogut, odrzucony po weryfikacji (żółty)
+      explain_no: [150, 150, 150]       # odrzucony od razu po cechach migania (szary)
 
 # --- Ewaluacja KPI (scripts/eval_video.py, scripts/label_intervals.py) ------------
 evaluation:
   boundary_tolerance_s: 0.0 # klatki tak blisko granic przedziału nie liczą się do P/R/F1
                             # (niepewność ręcznego oznaczania); 0 = ściśle jak w regulaminie
   label_seek_s: 1.0         # label_intervals: skok klawiszami j / l
+  label_seek_long_s: 10.0   # label_intervals: skok klawiszami J / L (z Shiftem)
+  label_speeds: [1, 2, 4, 8, 16]   # label_intervals: tempa odtwarzania (+ / -)
+  suspect_min_prob: 0.6     # label_intervals: podejrzany moment = kandydat części A >= tyle
+                            # (0.8 gubi karetkę ze skrzyżowania; to narzędzie ma NIE przeoczyć koguta)
+  suspect_gap_s: 1.0        # ...a kandydaci bliżej niż tyle sekund to ten sam moment
+  suspect_min_duration_s: 0.3   # krótsze momenty pomijamy (kogut miga sekundami)
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:
