@@ -1,0 +1,11 @@
+{
+  "video": "synthetic.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 2.0,
+      "end_s": 5.0,
+      "first_flash_s": null
+    }
+  ]
+}

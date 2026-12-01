@@ -5,6 +5,8 @@
    a nie stałych pikseli).
 3. Zapalenie = plama pojawia się po przerwie (albo pierwszy raz). Stałe światła (reflektory,
    światła stopu) nie mają kolejnych zapaleń, więc nie są kandydatami.
+   W focus_rois (dach pojazdu z detekcji pełnoklatkowej) progi jasności/nasycenia są niższe
+   (focus_threshold_factor) – w dzień kogut ma mały kontrast.
 4. Kandydat = tor z >= min_onsets zapaleniami w oknie history_s. Cechy: color, brightness,
    blob_area, frequency_hz, duration_s, flicker_score (= regularność odstępów).
 
@@ -95,12 +97,24 @@ class MockBeaconSource(BeaconSource):
         return sorted(candidates, key=lambda c: c.score, reverse=True)[: self.params["max_candidates"]]
 
     def _light_mask(self, hsv: np.ndarray) -> np.ndarray:
-        """Piksele jasne I nasycone, poza maską statyczną."""
+        """Piksele jasne I nasycone, poza maską statyczną; w focus_rois z niższymi progami."""
         p = self.params
         mask = cv2.inRange(hsv, (0, p["min_saturation"], p["min_value"]), (179, 255, 255))
+        if self.focus_rois:
+            mask = cv2.bitwise_or(mask, self._focus_mask(hsv))
         if self.static_mask is not None and self.static_mask.array is not None:
             mask = cv2.bitwise_and(mask, cv2.bitwise_not(self.static_mask.array))   # OSD, maska auta
         return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self.kernel)
+
+    def _focus_mask(self, hsv: np.ndarray) -> np.ndarray:
+        """Światła z obniżonymi progami, tylko wewnątrz focus_rois."""
+        p, f = self.params, self.params["focus_threshold_factor"]
+        loose = cv2.inRange(hsv, (0, p["min_saturation"] * f, p["min_value"] * f), (179, 255, 255))
+        region = np.zeros(loose.shape, np.uint8)
+        for roi in self.focus_rois:
+            x0, y0, x1, y1 = roi.to_int()
+            region[y0:y1, x0:x1] = 255
+        return cv2.bitwise_and(loose, region)
 
     def _find_blobs(self, hsv: np.ndarray) -> list[Blob]:
         """Spójne składowe maski świateł z filtrem rozmiaru."""

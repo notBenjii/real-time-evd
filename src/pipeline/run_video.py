@@ -71,6 +71,7 @@ def process_video(video_path: str | Path, config: dict[str, Any], on_frame: Fram
                 break
             pacer.wait(timestamp_s, control.paused_s if control else 0.0)
             verifier.static_mask.update(frame, frame_id)   # maska gotowa, zanim BeaconSource jej użyje
+            source.set_focus_rois(verifier.focus_rois())  # „pojazd najpierw”: dachy znanych pojazdów
             with beacon_timer.stage("1_beacon"):
                 candidates = source.get_candidates(frame, frame_id, timestamp_s)
             result = verifier.process(frame, frame_id, timestamp_s, candidates)

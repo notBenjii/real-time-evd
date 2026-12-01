@@ -65,6 +65,8 @@ beacon_mock:
   history_s: 2.0            # okno liczenia zapaleń
   min_onsets: 2             # kandydat dopiero od 2. zapalenia (stałe światła odpadają)
   score_onsets: 3           # tyle zapaleń w oknie = score 1
+  focus_threshold_factor: 0.75  # w focus_rois (dach znanego pojazdu) progi min_value i
+                                # min_saturation mnożone przez to – czulej w dzień
 
 # --- Role klas -------------------------------------------------------------------
 # Nazwy klas pochodzą z modeli (detector.models.*.names). Logika fuzji zna TYLKO role.
@@ -122,6 +124,17 @@ detector:
         expand_right: 1.5
         expand_up: 1.5
         expand_down: 1.5
+
+# --- Ścieżka „pojazd najpierw” (src/fusion/full_frame.py) ---------------------------
+# Rzadka detekcja YOLO na PEŁNEJ klatce: ratuje czułość w dzień i przy dalekich pojazdach
+# (górne części pojazdów -> BeaconSource.focus_rois) i oszczędza detect_roi dla znanych pojazdów.
+full_frame:
+  interval_s: 0.25          # co tyle sekund YOLO na pełnej klatce; 0 = ścieżka wyłączona
+  max_age_s: 0.5            # wynik ważny tyle sekund (kamera i pojazdy się ruszają)
+  skip_roi_for_known: true  # kogut na dachu znanego pojazdu -> bez YOLO na wycinku
+                            # (nie działa, gdy włączony jest model tylko-ROI, np. lightbar_model)
+  focus_rois: true          # przekazuj BeaconSource górne części pojazdów
+  focus_top_fraction: 0.4   # górne 40% ramki pojazdu (+ match.margin_above_frac nad nią)
 
 # --- Tracker IoU --------------------------------------------------------------
 tracker:
@@ -216,6 +229,8 @@ output:
   hw_bitrate: 8000000       # dla koderów sprzętowych [bit/s]
   fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
   jsonl_buffer_lines: 200
+  debug_jsonl: true         # debug.jsonl: dla każdej klatki z kandydatami powód decyzji
+                            # (strefa, reguły, źródło YOLO, alarm) – strojenie i wytłumaczalność
   draw:
     show_candidates: true
     show_rejected: false
