@@ -42,8 +42,9 @@ class FakeDetector:
 
     ready = True                                                  # wynik async gotowy od razu
 
-    def detect_rois(self, frame, beacons):
+    def detect_rois(self, frame, beacons, only=None):
         self.roi_calls += len(beacons)
+        self.roi_only = only
         return [self.roi for _ in beacons]
 
 
@@ -107,15 +108,18 @@ def test_roi_skipped_for_beacon_on_known_vehicle():
     assert verifier.sources == {1: "full_frame", 2: "roi"} and result[1] == [CAR]
 
 
-def test_roi_not_skipped_when_roi_only_model_enabled():
-    detector = FakeDetector()
+def test_known_vehicle_runs_only_roi_only_models():
+    """Lightbar (tylko wycinki) liczy dalej, model pojazdów na wycinku jest pomijany."""
+    lightbar = VehicleDetection(Box(298, 98, 322, 110), "lightbar", 0.8)
+    detector = FakeDetector(roi=(lightbar,))
     scout, cfg = scout_for(detector, **{"detector.models.lightbar_model.enabled": True,
                                         "full_frame.async_inference": False})
     verifier = RoiVerifier(detector, cfg["detector"], FPS, scout)
     scout.update(FRAME, 0)
     verifier.set_frame(FRAME, 0)
-    verifier([BeaconCandidate(0, ON_ROOF, 0.9, 1)])
-    assert detector.roi_calls == 1                                # lightbar potrzebuje wycinka
+    result = verifier([BeaconCandidate(0, ON_ROOF, 0.9, 1)])
+    assert detector.roi_calls == 1 and detector.roi_only == {"lightbar_model"}
+    assert verifier.sources == {1: "full_frame+roi"} and result[1] == [CAR, lightbar]
 
 
 def test_cascade_alarm_from_full_frame_and_debug_record():

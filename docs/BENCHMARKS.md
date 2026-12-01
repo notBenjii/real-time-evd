@@ -60,6 +60,22 @@ czas części A rośnie z ~4.4 do ~8 ms, dekodowania z ~0.13 do ~2.6 ms (konwers
 kosztuje ~3.8 ms/klatkę 1080p na CPU; konwersja przez OpenCV była tylko ~0.5 ms szybsza i dawała
 inne kolory – odrzucona). Czas pracy wątku kodera: `stats.json -> video_encode_thread_ms_per_frame`.
 
+## 4. Nasze modele + preset `demo` (po PR #16/#17, 1080p, bez wideo, naprzemiennie x3)
+
+Config z PR #16: `vehicle_model` = nasz `siren_vehicle`, `lightbar_model` włączony (tylko wycinki).
+
+| preset | FPS (3 przebiegi) | część A [ms/kl.] | YOLO na wycinkach [ms/kl.] |
+|---|---|---|---|
+| `cpu` (domyślny) | 105 / 107 / 112 | 6.4–6.9 | 1.4–1.5 |
+| `demo` (pełna klatka + lightbar na iGPU) | 127 / 141 / 136 | 5.6–6.2 | 0.6–0.75 |
+
+- Start (kompilacja modeli, preset `demo`): 2.3 s bez cache -> 1.2 s z `detector.cache_dir`.
+- Z włączonym `lightbar_model` kogut na dachu znanego pojazdu pomija już tylko YOLO **pojazdów**
+  na wycinku (lightbar liczy dalej). Na filmie syntetycznym model nie wykrywa „pojazdu”
+  z prostokątów, więc tego zysku nie widać – do zmierzenia na prawdziwych nagraniach.
+- Rozrzut pomiarów na tym laptopie jest duży (ten sam wariant: 68 vs 117 FPS w osobnych sesjach) –
+  porównujemy tylko przebiegi naprzemienne w jednej sesji.
+
 ## Wnioski
 
 1. **Konfiguracja na demo:** `detector.models.vehicle_model.device_full: GPU` (+ INT8 po

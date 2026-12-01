@@ -161,6 +161,7 @@ class PreAIConfig:
     mv_first_flash_score: tuple
     # white – białe (prześwietlone) błyski [white-flash]
     white_enabled: bool
+    white_modes: tuple
     white_gate_min_px: int
     white_v_min: int
     white_s_max: int

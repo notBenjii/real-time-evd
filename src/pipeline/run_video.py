@@ -13,6 +13,7 @@ CLI:
   python -m src.pipeline.run_video videos/film.mp4 --mode live --pace realtime
   python -m src.pipeline.run_video outputs/film_20261201-120000 --mode replay      # albo: latest
   python -m src.pipeline.run_video videos/film.mp4 --device GPU --no-video
+  python -m src.pipeline.run_video videos/film.mp4 --preset demo          # laptop na prezentacji (iGPU)
   python -m src.pipeline.run_video videos/film.mp4 --set cascade.veto_enabled=true --set temporal.on_delay_s=0.2
 """
 from __future__ import annotations
@@ -94,6 +95,7 @@ def _merge_stats(verifier: EmergencyVerifier, beacon_timer: StageTimer, reader: 
     stats["stage_ms_per_frame"].update(beacon_timer.summary_ms(verifier.frames))
     info = reader.info
     stats.update({"beacon_source": config["beacon"]["source"], "decoder": info.backend,
+                  "preset": config.get("active_preset"),
                   "source_resolution": [info.source_width, info.source_height],
                   "work_resolution": [info.width, info.height]})
     return stats
@@ -131,6 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pace", choices=["realtime", "max"], default="realtime",
                         help="tryb live: tempo nagrania (realtime) albo jak najszybciej (max)")
     parser.add_argument("--config", type=Path, default=None, help="inny plik konfiguracji")
+    parser.add_argument("--preset", default=None, help="preset z config.yaml -> presets, np. demo "
+                                                         "(domyślnie: zmienna EVD_PRESET)")
     parser.add_argument("--device", action="append", default=None, metavar="URZĄDZENIE|MODEL=URZĄDZENIE",
                         help="CPU / GPU / NPU / AUTO dla wszystkich modeli albo np. lightbar_model=NPU")
     parser.add_argument("--no-video", action="store_true", help="bez zapisu wideo (czysty pomiar FPS)")
@@ -150,7 +154,7 @@ def main() -> None:
     if args.mode == "replay":
         replay(latest_run() if str(args.video) == "latest" else args.video)
         return
-    config = load_config(args.config)
+    config = load_config(args.config, args.preset)
     overrides.update(device_overrides(config, args.device))
     if args.no_video:
         overrides["output.write_video"] = False

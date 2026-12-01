@@ -93,6 +93,12 @@ class PreAIBeaconSource(BeaconSource):
     def reset(self) -> None:
         self.pipeline: PreAIPipeline | None = None
         self.stats = PipelineStats()
+        self.vehicle_first_active = False             # czy pętla podaje dachy pojazdów (set_focus_rois)
+
+    def set_focus_rois(self, rois: list) -> None:
+        """Pętla z ścieżką „pojazd najpierw” woła to co klatkę – dopiero wtedy działa roof_only."""
+        super().set_focus_rois(rois)
+        self.vehicle_first_active = True
 
     def _start(self, frame: np.ndarray) -> None:
         """Pre-AI potrzebuje rozmiaru klatki i FPS – tworzymy go przy pierwszej klatce."""
@@ -112,14 +118,59 @@ class PreAIBeaconSource(BeaconSource):
         h, w = frame.shape[:2]
         if packet is None:                            # brak błysku albo pewność klatki < min_frame_prob
             ran = self.stats.stage2_frames > analysed  # tracker pracował w tej klatce (bramka otwarta)
-            return self._focus_candidates(frame_id, w, h) if ran and self.focus_rois else []
+            focus = self._focus_candidates(frame_id, w, h) if ran and self.focus_rois else []
+            return self._color_rules(focus, self.pipeline.scene.mode, w)
         extra = {"frame_probability": packet.frame_probability, "light_mode": packet.light_mode,
                  "active_event_id": packet.active_event_id}
-        return [track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra) for t in packet.tracks
-                if self._keep(t, self.params["min_track_prob"])]
+        cands = self._roof_only([track_to_candidate(t, frame_id, w, h, self.pipeline.fps, extra)
+                                 for t in packet.tracks if self._keep(t, self.params["min_track_prob"])],
+                                packet.light_mode)
+        return self._color_rules(cands, packet.light_mode, w)
+
+    def _color_rules(self, cands: list[BeaconCandidate], light_mode: str, w: int) -> list[BeaconCandidate]:
+        """Reguły kolorów: pomarańczowy tylko jako bonus, czerwony w nocy tylko z wyraźnym rytmem.
+
+        - amber: lawety, kierunkowskazy, latarnie sodowe; sam nie jest kogutem uprzywilejowanym –
+          zostaje tylko przy niebieskim/czerwonym kandydacie w promieniu amber_near_frac x szerokość,
+        - red w nocy: tylne lampy i STOP aut (LED PWM, zasłanianie) migają bez rytmu – wymagamy czystości
+          widmowej >= night_red_min_purity albo wielobłysku / naprzemienności z inną lampą (wig-wag).
+        """
+        p = self.params
+        colored = [c for c in cands if c.features.color in ("blue", "red")]
+        near = p["amber_near_frac"] * w
+        kept = []
+        for c in cands:
+            f = c.features
+            if f.color == "amber" and p["amber_needs_blue_red"] and not any(
+                    abs(o.box.center[0] - c.box.center[0]) <= near and abs(o.box.center[1] - c.box.center[1]) <= near
+                    for o in colored):
+                continue
+            rhythmic = (f.flicker_score or 0.0) >= p["night_red_min_purity"] or f.get("is_multi_flash") \
+                or (f.get("wigwag_corr") or 0.0) < p["night_red_wigwag_r"]
+            if f.color == "red" and light_mode == "night" and not rhythmic:
+                continue
+            kept.append(c)
+        return kept
+
+    def _roof_only(self, cands: list[BeaconCandidate], light_mode: str) -> list[BeaconCandidate]:
+        """beacon_a.roof_only: tylko kandydaci na dachu pojazdu z detekcji pełnoklatkowej (focus_rois).
+
+        Kogut zawsze jest na pojeździe – światła na niebie, drzewach, oknach i w dolnej części aut
+        (tylne lampy) odpadają. Brak wykrytych pojazdów = brak kandydatów. Bez ścieżki „pojazd najpierw”
+        (np. sam Pre-AI w testach, eval_part_a) filtr jest nieaktywny. Działa tylko w trybach roof_only_modes:
+        w nocy YOLO często nie widzi auta, a kaskada celowo pozwala wtedy na alarm z samego koguta (fallback).
+        """
+        if not (self.params["roof_only"] and self.vehicle_first_active
+                and light_mode in self.params["roof_only_modes"]):
+            return cands
+        return [c for c in cands if any(roi.contains_point(*c.box.center) for roi in self.focus_rois)]
 
     def _keep(self, track: LightTrack, min_prob: float) -> bool:
-        return track.track_prob >= min_prob and not (self.params["skip_reflections"] and track.is_reflection)
+        """Próg pewności, bez odbić i tylko światła, które naprawdę migają: >= min_flashes błysków
+        albo zmierzony rytm (FFT). Liście/niebo między gałęziami, odblaski i znaki mrugają raz-dwa przy ruchu
+        kamery – kogut miga rytmicznie."""
+        return (track.track_prob >= min_prob and not (self.params["skip_reflections"] and track.is_reflection)
+                and (track.flash_count >= self.params["min_flashes"] or track.fft_hz > 0))
 
     def _focus_candidates(self, frame_id: int, w: int, h: int) -> list[BeaconCandidate]:
         """Klatka poniżej min_frame_prob: tory leżące na dachu pewnego pojazdu (focus_rois)."""
