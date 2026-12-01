@@ -517,9 +517,9 @@ def test_confirm_queue_only_at_night():
 def test_roof_score_floor_sends_roof_beacons_to_yolo():
     """Niebieski/czerwony po filtrach Pre-AI na dachu pojazdu: co najmniej UNSURE (do YOLO), a nie NO."""
     from src.types import Box
-    src = PreAIBeaconSource(CFG)
+    floor = 0.35
+    src = PreAIBeaconSource({**CFG, "beacon_a": {**CFG["beacon_a"], "roof_min_score": floor}})
     src.set_focus_rois([Box(50, 50, 200, 150)])
-    floor = CFG["beacon_a"]["roof_min_score"]
     roof_blue, roof_white, off_blue = _cand("blue", 100), _cand("white", 100), _cand("blue", 600)
     low = [dataclasses.replace(c, score=0.1) for c in (roof_blue, roof_white, off_blue)]
     out = src._roof_score(low)
@@ -527,3 +527,4 @@ def test_roof_score_floor_sends_roof_beacons_to_yolo():
     assert out[1].score == 0.1                       # biały (niebo/odblask) bez podłogi
     assert out[2].score == 0.1                       # poza dachem bez podłogi
     assert floor > CFG["feature_classifier"]["low"]
+    assert PreAIBeaconSource(CFG)._roof_score(low)[0].score == 0.1 or CFG["beacon_a"]["roof_min_score"] > 0

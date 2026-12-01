@@ -78,8 +78,9 @@ beacon_a:
   confirm_s: 0.2             # poczekalnia: nowy kandydat idzie do kaskady/YOLO dopiero, gdy jego tor przez tyle
                              # sekund przechodzi filtry Pre-AI; zniknie/odpadnie wcześniej = YOLO go nie widzi
   max_missed_s: 0.2          # tor niewidziany dłużej = nieaktualna pozycja (fałszywka ZA jadącym autem)
-  roof_min_score: 0.35       # światło po filtrach Pre-AI na dachu wykrytego pojazdu: co najmniej UNSURE
-                             # (> feature_classifier.low) – idzie do weryfikacji YOLO zamiast do NO; 0 = wyłączone
+  roof_min_score: 0          # światło po filtrach Pre-AI na dachu wykrytego pojazdu: co najmniej tyle (UNSURE);
+                             # 0 = wyłączone. Z flash-hold (track_state) podłoga nie daje już czułości
+                             # (karetka 80% -> 79%), a dokłada fałszywki (dashcam 20.6% -> 31.5%, noc 0% -> 2%)
   roof_score_colors: [blue, red]  # podłoga tylko dla kolorów kogutów (biały/pomarańczowy = niebo, odblaski)
   confirm_modes: [night]     # poczekalnia tylko w nocy: w dzień fałszywek już nie ma, a kosztowała czułość
   confirm_gap_frames: 2      # dopuszczalna przerwa w poczekalni (kogut ma fazy zgaszone)
