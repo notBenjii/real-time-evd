@@ -586,6 +586,8 @@ presets:
     cascade.require_lightbar: false            # alarm z samych cech + fallback ramki pojazdu w nocy
     cascade.veto_enabled: false
     cascade.fallback_box.enabled: true
+    cascade.fallback_box.only_in_light_modes: [night, dusk, day]   # syntetyk bywa oceniony jako „dusk”
+    beacon_a.roof_only: false                  # syntetyczny „pojazd” nie jest autem dla YOLO -> brak dachu
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:

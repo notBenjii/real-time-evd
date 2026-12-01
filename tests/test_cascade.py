@@ -154,11 +154,12 @@ def test_led_filter_skipped_when_lightbar_near():
 @pytest.mark.parametrize("light_mode,expected", [("night", True), ("dusk", False), ("day", False), (None, True)])
 def test_fallback_only_at_night(light_mode, expected):
     extra = {"light_mode": light_mode} if light_mode else {}
-    d = run([cand(0.9, extra=extra)], [])[0][0]                         # YES bez pojazdu
+    night_only = {"cascade.fallback_box.only_in_light_modes": ["night"]}  # preset mechanika ma wszystkie tryby
+    d = run([cand(0.9, extra=extra)], [], **night_only)[0][0]           # YES bez pojazdu
     assert d.alarm is expected and d.vehicle_detected is False
     if not expected:
         assert d.reason == "brak pojazdu (fallback niedozwolony)"
-    assert run([cand(0.9, extra=extra)], [VEHICLE])[0][0].alarm          # z pojazdem zawsze alarm
+    assert run([cand(0.9, extra=extra)], [VEHICLE], **night_only)[0][0].alarm   # z pojazdem zawsze alarm
 
 
 def test_noisy_or_confidence_combines_evidence():
