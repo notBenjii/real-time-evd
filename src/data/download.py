@@ -7,6 +7,7 @@ Klucz API w pliku .env (NIE w gicie):  ROBOFLOW_API_KEY=...
   python -m src.data.download --all                # wszystkie źródła z ustaloną wersją
 
 Wynik: datasets/raw/<źródło>/ (train|valid|test)/(images|labels) + data.yaml
+Dalej: remap -> audyt -> merge -> dedup -> check_labels (kolejność w docs/PLAN.md).
 """
 from __future__ import annotations
 
@@ -77,6 +78,8 @@ def main() -> None:
     names = [args.source] if args.source else [n for n, c in sources.items() if not c.get("exclude")]
     for name in names:
         download_source(rf, name, sources[name])
+    from scripts.check_labels import check_sources   # raport: zdjęcia i ramki per źródło i klasa
+    check_sources(load_class_map())
 
 
 if __name__ == "__main__":

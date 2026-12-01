@@ -1,116 +1,97 @@
 # =============================================================================
 # Mapowanie klas zbiorów źródłowych (Roboflow Universe, format YOLOv11) na NASZE klasy.
 #
+# Dwa modele JEDNOKLASOWE (każde źródło ma oznaczoną tylko jedną z naszych klas – wspólny
+# model 2-klasowy uczyłby się, że brakująca klasa to tło):
+#   vehicle  -> siren_vehicle   (models/vehicle,  pełna klatka)
+#   lightbar -> lightbar        (models/lightbar, tylko wycinki ROI)
+#
 # Dla KAŻDEGO źródła jawnie:
-#   map:  klasa_źródłowa -> nasza klasa (siren_vehicle / lightbar)
-#   drop: klasy usuwane – ramka znika, obiekt zostaje na zdjęciu jako tło
-#   exclude: true  -> całe źródło pominięte (z komentarzem dlaczego)
-# Klasa źródłowa nieopisana ani w map, ani w drop = BŁĄD (python -m src.data.remap).
+#   model: vehicle | lightbar        split: train | test
+#   map:   klasa_źródłowa -> nasza klasa
+#   drop:  klasy usuwane (ramka znika, obiekt zostaje na zdjęciu jako tło)
+#   drop_with_warning: jak drop, ale z ostrzeżeniem i liczbą ramek (DO SPRAWDZENIA w audycie)
+#   drop_others: true   -> wszystkie klasy spoza `map` usuwane (bez wypisywania ich nazw)
+#   keep_only_images_with: [klasy] -> zostają tylko zdjęcia z >= 1 taką ramką
+#   exclude: true       -> całe źródło pominięte (z komentarzem dlaczego)
+# Klasa nieopisana = BŁĄD (python -m src.data.remap).
 #
 # REGUŁA ETYKIET:
 #   siren_vehicle – TYLKO pojazd z WIDOCZNYM kogutem/belką (typ pojazdu bez znaczenia);
-#                   ambulance/police bez widocznego koguta -> ramka do usunięcia w audycie.
+#                   pojazd bez widocznego koguta -> ramka do usunięcia w audycie (data/bad_boxes/).
 #   lightbar      – kogut/belka WŁĄCZONY LUB WYŁĄCZONY (ta sama klasa; miganie ocenia część A).
 #
-# `version: null` = do ustalenia: python -m src.data.download --info  (wypisze wersje i klasy)
-# `needs_audit: true` = przed merge obowiązkowy audyt (scripts/audit_dataset.py)
-# `lightbar_state` = metadane on/off do testów (pojazd ze zgaszonym kogutem -> brak alarmu)
+# `version: null` = DO USTALENIA przed pobraniem (python -m src.data.download --info).
 # =============================================================================
 
-target_classes:
-  0: siren_vehicle
-  1: lightbar
+models:
+  vehicle: {0: siren_vehicle}
+  lightbar: {0: lightbar}
 
-# Scalanie: klatki z kamer samochodowych mają priorytet -> powtarzane (oversampling) wg domeny.
-# Każde źródło ma `domain`; klatki z naszych filmów (scripts/extract_frames.py) = dashcam.
 merge:
-  oversample:
+  oversample:               # powtórzenia zdjęć wg domeny źródła (klatki z kamer samochodowych mają priorytet)
     dashcam: 3
     web: 1
+  val_from: "valid"         # walidacja = podzbiór „valid” źródeł treningowych (Roboflow)
+  dedup_max_distance: 6     # pHash: odległość Hamminga <= tyle = prawie identyczne (scripts/dedup.py)
+  bad_box_policy: "drop_box"  # zła ramka z audytu: drop_box (usuń ramkę) / drop_image (usuń zdjęcie)
 
 sources:
-  # --- Kogut + pojazd ----------------------------------------------------------
-  rakans_emergency:
+  night_vehicles:
+    roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: null}
     domain: web
-    roboflow: {workspace: rakans-workspace, project: emeregncy-detection, version: null}
+    model: vehicle
+    split: train
     map:
-      emergency_car: siren_vehicle
-      Siren_on: lightbar
-      siren_off: lightbar
-    drop: []
-    lightbar_state: {Siren_on: "on", siren_off: "off"}
+      AMBULANCE: siren_vehicle
+      Ambulance: siren_vehicle
+      ambulance_flashing: siren_vehicle
+      ambulance_on: siren_vehicle
+      ambulancias: siren_vehicle
+      emergency-vehicle: siren_vehicle
+      Firetruck-light-on: siren_vehicle
+      firetruck_flashing: siren_vehicle
+      firetruck_off: siren_vehicle      # kogut wyłączony, ale widoczny -> nadal siren_vehicle
+      firetruck_on: siren_vehicle
+    drop: [car, rickshaw, Not Emer]
+    drop_with_warning: [Emer]           # niejasne – sprawdzić w audycie, czy to pojazdy z kogutem
     needs_audit: true
 
-  pvenu_emergency_vehicle:
-    domain: web
-    roboflow: {workspace: object-detection-pvenu, project: emergency-vehicle-vg8ji, version: null}
-    map:
-      Emergency Vehicle: siren_vehicle
-      flasher light: lightbar
-    drop: []
-    needs_audit: true
-
-  # --- Same koguty ---------------------------------------------------------------
   jjmxm_beacons:
-    domain: web
     roboflow: {workspace: vehicles-23wsm, project: emergency-vehicles-jjmxm, version: null}
-    map: {}               # TODO: wpisać 5 klas „beacon” -> lightbar (dokładne nazwy z --info)
-    drop: []
-    lightbar_only: true   # pojazdy na tych zdjęciach NIE są oznaczone -> nie uczą siren_vehicle
-
-  ml_finals_lights:
     domain: web
-    roboflow: {workspace: machine-learning-pw2sw, project: machine-learning-finals-ioh5g, version: null}
+    model: lightbar
+    split: train
     map:
-      Emergency-Light: lightbar
+      ambulance small beacon: lightbar
+      firetruck flash beacon: lightbar
+      firetruck small beacon: lightbar
+      flat beacon: lightbar
+      long beacon: lightbar
     drop: []
-    lightbar_only: true
 
-  lightbar_goboy:
-    domain: web
-    roboflow: {workspace: project-exsqp, project: lightbar-goboy, version: null}
-    map: {}               # TODO: klasy -> lightbar
-    drop: []
-    lightbar_only: true
-
-  lightbar2:
-    domain: web
-    roboflow: {workspace: project-exsqp, project: lightbar2, version: null}
-    map: {}               # TODO: klasy -> lightbar
-    drop: []
-    lightbar_only: true
-
-  # --- Do wyciągnięcia z większych zbiorów ------------------------------------------
-  aishwarya_emergency2:
-    domain: web
+  emergency2_sirens:
     roboflow: {workspace: aishwarya-s, project: emergency-2, version: null}
+    domain: web
+    model: lightbar
+    split: train
     map:
       siren: lightbar
-      # TODO: klasy pojazdów uprzywilejowanych -> siren_vehicle (nazwy z --info)
-    drop: [Car, Bus, Truck, Bicycle, Motorcycle, Person]
-    needs_audit: true
+    drop_others: true                   # pojazdy, ludzie itd. – usuwamy
+    keep_only_images_with: [lightbar]   # tylko zdjęcia z >= 1 kogutem
 
-  bahrain_emergency:
+  smarttraffic_test:
+    roboflow: {workspace: smarttrafficsignal, project: emergency_vehicles_detection, version: null}
     domain: web
-    roboflow: {workspace: university-of-bahrain-jo5ea, project: emergency-vehicles-det, version: null}
-    map: {}               # TODO: 4 klasy -> siren_vehicle (+ lightbar_state, jeśli to podział on/off)
+    model: vehicle
+    split: test                         # TYLKO test: „czy model działa w ogóle”; jakość na nagraniu
+                                        # jury oceniamy na oznaczonych klatkach z kamer samochodowych
+    map:
+      ambulance: siren_vehicle
+      emergency: siren_vehicle
+      emergency-vehicles: siren_vehicle
     drop: []
     needs_audit: true
 
-  aishwarya_night:
-    domain: web
-    roboflow: {workspace: aishwarya-s, project: emergency_vehicles-night, version: null}
-    map: {}               # TODO: pojazdy uprzywilejowane -> siren_vehicle
-    drop: [car, rickshaw, Not Emer]
-    needs_audit: true
-
-  stz1b_emergency:
-    domain: web
-    roboflow: {workspace: emergencyvehicles, project: emergency_vehicles-stz1b, version: null}
-    map: {}               # TODO: klasy pojazdów -> siren_vehicle; Tow_Truck dopiero po audycie
-    drop: [Blur, Illumination, Occlusion, Resolution]
-    needs_audit: true
-
-# Negatywy (15–20% zbioru, puste etykiety, dużo nocnych, ZERO kogutów) – osobno:
-# klatki zwykłego ruchu (BDD100K, „dashcam”/„traffic”) + trudne negatywy z migającymi
-# sygnalizatorami. Konfiguracja w src/data/negatives.py (etap danych).
+# Negatywy (15–20%, puste etykiety, dużo nocnych, ZERO kogutów): klatki zwykłego ruchu
+# i trudne negatywy dashcam (LED-y, migające sygnalizatory, OSD) – src/data/negatives.py.
