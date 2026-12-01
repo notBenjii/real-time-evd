@@ -99,11 +99,11 @@ cascade:
     enabled: true
     width_mult: 4.0         # szerokość pojazdu = 4x szerokość koguta
     height_mult: 5.0        # wysokość = 5x szerokość koguta (kogut płaski)
-  fallback_confidence_mult: 0.7   # kara za brak potwierdzenia przez YOLO
 
 # --- Confidence końcowy -------------------------------------------------------
 confidence:
   function: "product"       # nazwa funkcji z src/fusion/confidence.py
+  fallback_confidence_mult: 0.7   # zamiast pewności YOLO, gdy pojazdu nie wykryto
   lightbar_bonus: 0.1       # + gdy wykryto klasę z roli lightbar
   audio_bonus: 0.1          # + gdy audio słyszy syrenę
 
@@ -111,6 +111,7 @@ confidence:
 temporal:
   on_delay_s: 0.1           # tyle potwierdzeń z rzędu, by włączyć alarm (MAŁE!)
   off_delay_s: 1.0          # tyle bez potwierdzenia, by wyłączyć (kogut ma przerwy)
+  group_iou: 0.3            # plamy z pojazdami o takim IoU = jeden pojazd w wyniku
 
 # --- Audio (opcjonalnie) ------------------------------------------------------
 audio:
