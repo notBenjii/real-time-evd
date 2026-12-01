@@ -157,7 +157,18 @@ class FfmpegPipeDecoder:
 
 
 def default_hw_device() -> str:
-    return "videotoolbox" if sys.platform == "darwin" else "vaapi"
+    if sys.platform == "darwin":
+        return "videotoolbox"
+    return "d3d11va" if sys.platform == "win32" else "vaapi"
+
+
+def pipe_supports(device: str) -> bool:
+    """Zapas przez systemowy ffmpeg zna tylko VA-API (Linux) i VideoToolbox (Mac).
+
+    Na Windows `ffmpeg -hwaccel vaapi` nie działa i oddaje 0 klatek bez błędu.
+    """
+    return (device == "vaapi" and sys.platform.startswith("linux")) or \
+        (device == "videotoolbox" and sys.platform == "darwin")
 
 
 def open_decoder(path: str, video_cfg: dict[str, Any]) -> PyAvDecoder | FfmpegPipeDecoder:
@@ -168,7 +179,7 @@ def open_decoder(path: str, video_cfg: dict[str, Any]) -> PyAvDecoder | FfmpegPi
         from av.codec.hwaccel import hwdevices_available
         if device in hwdevices_available():
             return PyAvDecoder(path, video_cfg, device)
-        if video_cfg["ffmpeg_fallback"] and shutil.which("ffmpeg"):
+        if video_cfg["ffmpeg_fallback"] and pipe_supports(device) and shutil.which("ffmpeg"):
             return FfmpegPipeDecoder(path, video_cfg, device)
         level = logging.WARNING if mode == "hw" else logging.INFO
         log.log(level, "Dekodowanie sprzętowe (%s) niedostępne – używam programowego", device)
