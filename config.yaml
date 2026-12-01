@@ -470,6 +470,24 @@ temporal:
     prefer_detected_s: 1.0  # tyle po ramce z YOLO ramka szacowana z koguta jej nie nadpisuje
     full_frame_iou: 0.3     # świeża detekcja pełnoklatkowa o takim IoU poprawia pozycję pojazdu
 
+# --- Weryfikator VLM (src/fusion/vlm_verifier.py) ---------------------------------------
+# Mały model wizja-język (OpenVINO GenAI) ogląda wycinek pojazdu po NOWYM alarmie i może go
+# WYCOFAĆ („nie”). Działa w osobnym wątku: pierwszy alarm wychodzi od razu (TTAL bez zmian),
+# brak odpowiedzi = alarm zostaje. Nigdy nie włącza alarmu sam.
+vlm_verifier:
+  enabled: false            # włącz: tutaj albo preset (presets.demo_vlm); wymaga openvino-genai i modelu
+  model_dir: "models/vlm/InternVL2-1B-int4-ov"   # huggingface.co/OpenVINO/InternVL2-1B-int4-ov
+  device: "GPU"             # iGPU ~0.45 s/odpowiedź, CPU ~1.1 s (Core Ultra 7 155H)
+  cache_dir: "models/.ov_cache/vlm"   # wczytanie na GPU: 22 s bez cache -> 1.5 s z cache
+  prompt: >-
+    Look at the vehicle in this image. Is it an emergency vehicle (ambulance, police, fire truck,
+    tow truck) with its warning lights switched ON and glowing right now? Answer only 'yes' or 'no'.
+  image_size: 448           # wycinek skalowany do tylu pikseli (kwadrat)
+  crop_margin: 0.3          # margines wokół ramki pojazdu (ułamek jej rozmiaru)
+  max_new_tokens: 5
+  recheck_s: 3.0            # trwający alarm sprawdzamy ponownie co tyle sekund (czasu filmu)
+  queue_size: 2             # zadania czekające na model; pełna kolejka = pytamy później
+
 # --- Audio (opcjonalnie) ------------------------------------------------------
 audio:
   enabled: false
@@ -554,6 +572,10 @@ presets:
   demo_npu:                 # jak demo, ale model kogutów na NPU (stały rozmiar wejścia 384 – NPU tego wymaga);
     detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
     detector.models.lightbar_model.device: NPU
+  demo_vlm:                 # demo + weryfikator VLM na iGPU (wycofuje fałszywe alarmy)
+    detector.models.vehicle_model.device_full: GPU
+    detector.models.lightbar_model.device: GPU
+    vlm_verifier.enabled: true
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
 
 # --- Ścieżki --------------------------------------------------------------------
