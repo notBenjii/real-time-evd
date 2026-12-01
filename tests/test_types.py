@@ -25,9 +25,12 @@ def test_box_expand_clip_shift():
     assert Box(0, 0, 1, 1).shift(10, 20) == Box(10, 20, 11, 21)
 
 
-def test_features_from_dict_tolerates_missing_and_unknown():
-    feats = BeaconFeatures.from_dict({"color": "blue", "unknown_key": 1})
+def test_features_from_dict_tolerates_missing_and_keeps_unknown_as_extra():
+    feats = BeaconFeatures.from_dict({"color": "blue", "crest_factor": 4.2})
     assert feats.color == "blue" and feats.frequency_hz is None
+    assert feats.extra == {"crest_factor": 4.2}
+    assert feats.get("crest_factor") == 4.2 and feats.get("color") == "blue" and feats.get("nope") is None
+    assert feats.to_dict()["crest_factor"] == 4.2
 
 
 def test_candidate_accepts_dict_features():
@@ -39,7 +42,9 @@ def test_candidate_accepts_dict_features():
 def test_frame_result_schema():
     empty = FrameResult(3, 0.1).to_dict()
     assert empty == {"frame_id": 3, "timestamp_s": 0.1, "emergency_active": False, "vehicles": []}
-    full = FrameResult(4, 0.13, [EmergencyVehicle(0.9, Box(0, 0, 10, 10), Box(2, 0, 8, 2))]).to_dict()
+    full = FrameResult(4, 0.13, [EmergencyVehicle(0.9, Box(0, 0, 10, 10), Box(2, 0, 8, 2))],
+                       debug={"decisions": []}).to_dict()
+    assert "debug" not in full
     assert full["emergency_active"] is True
     assert set(full["vehicles"][0]) == {"confidence", "box_2d", "lightbar_box_2d"}
 
@@ -56,3 +61,10 @@ def test_config_loads_and_overrides():
     new = merge_overrides(cfg, {"detector.device": "XYZ"})
     assert new["detector"]["device"] == "XYZ"
     assert cfg["detector"]["device"] == original_device  # oryginał nienaruszony
+
+
+def test_openvino_telemetry_disabled_on_import():
+    import os
+
+    import src  # noqa: F401
+    assert os.environ["OPENVINO_TELEMETRY_OPTOUT"] == "1"

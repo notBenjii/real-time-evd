@@ -129,8 +129,8 @@ audio:
 output:
   dir: "outputs"
   write_video: true
-  video_codec: "libx264"    # przez ffmpeg; fallback OpenCV mp4v, gdy brak ffmpeg
-  ffmpeg_preset: "ultrafast"
+  video_codec: "libx264"    # koder PyAV (wbudowany w paczkę av, bez systemowego ffmpeg)
+  video_preset: "ultrafast"
   crf: 23
   fps_window_s: 1.0         # okno średniej FPS rysowanej na obrazie
   jsonl_buffer_lines: 200

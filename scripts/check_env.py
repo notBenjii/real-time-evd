@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-import shutil
 import sys
 from pathlib import Path
 from typing import Callable
@@ -44,9 +43,18 @@ def check_devices() -> Check:
     return "CPU" in devices, f"urządzenia OpenVINO: {devices}{note}"
 
 
-def check_ffmpeg() -> Check:
-    path = shutil.which("ffmpeg")
-    return path is not None, f"ffmpeg: {path or 'brak – wideo nie zagra w przeglądarce (sudo apt install ffmpeg)'}"
+def check_telemetry_off() -> Check:
+    import os
+
+    ok = os.environ.get("OPENVINO_TELEMETRY_OPTOUT") == "1"   # ustawia src/__init__.py
+    return ok, "telemetria OpenVINO wyłączona (tryb offline)" if ok else "telemetria OpenVINO WŁĄCZONA"
+
+
+def check_h264_encoder() -> Check:
+    import av
+
+    ok = "libx264" in av.codecs_available
+    return ok, "koder H.264 w PyAV: " + ("libx264" if ok else "BRAK – zainstaluj oficjalną paczkę 'av' z pip")
 
 
 def check_model_files() -> list[Check]:
@@ -78,11 +86,12 @@ def check_num_classes() -> Check:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    checks: list[Check] = [check_python()]
-    checks += [check_package(p)() for p in ("openvino", "cv2", "numpy", "yaml", "streamlit")]
-    if checks[1][0]:
+    checks: list[Check] = [check_python(), check_telemetry_off()]
+    checks += [check_package(p)() for p in ("openvino", "av", "cv2", "numpy", "yaml", "streamlit")]
+    if checks[2][0]:
         checks += [check_devices(), *check_model_files(), check_num_classes()]
-    checks.append(check_ffmpeg())
+    if checks[3][0]:
+        checks.append(check_h264_encoder())
     for ok, message in checks:
         log.info("[%s] %s", " OK " if ok else "BRAK", message)
     return 0 if all(ok for ok, _ in checks) else 1

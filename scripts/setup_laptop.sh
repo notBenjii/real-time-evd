@@ -15,8 +15,8 @@ fi
 uv venv -p 3.12 .venv
 uv pip install -p .venv/bin/python -r requirements-runtime.txt
 
-echo "== 2. ffmpeg (wideo w przeglądarce) =="
-command -v ffmpeg >/dev/null || sudo apt-get install -y ffmpeg
+echo "== 2. Wideo =="
+# Dekodowanie i kodowanie H.264 robi PyAV (paczka 'av' ma wbudowane FFmpeg) – systemowy ffmpeg zbędny.
 
 cat <<'EOF'
 

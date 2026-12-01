@@ -1,6 +1,7 @@
 # Tylko to, co potrzebne do URUCHOMIENIA pipeline'u (laptop Intel, offline).
 # Zakaz: ultralytics, torch, sklearn w runtime.
 openvino>=2025.0
+av>=14.0
 opencv-python-headless>=4.10
 numpy>=1.26,<3
 pyyaml>=6.0

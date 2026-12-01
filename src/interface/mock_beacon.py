@@ -125,12 +125,12 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if len(sys.argv) < 2:
         sys.exit("Użycie: python -m src.interface.mock_beacon <film.mp4>")
+    from src.pipeline.video_io import VideoReader
+
     source = MockBeaconSource(load_config())
-    cap = cv2.VideoCapture(sys.argv[1])
-    frame_id = 0
-    while (ok_frame := cap.read())[0] and frame_id < 300:
-        cands = source.get_candidates(ok_frame[1], frame_id, 0.0)
+    for frame_id, timestamp_s, frame in VideoReader(sys.argv[1]):
+        cands = source.get_candidates(frame, frame_id, timestamp_s)
         if cands:
-            log.info("klatka %d: %d kandydatów, najlepszy %s score=%.2f %s", frame_id, len(cands),
-                     cands[0].box.to_list(), cands[0].score, cands[0].features.color)
-        frame_id += 1
+            log.info("klatka %d: %d kandydatów, najlepszy %s score=%.2f %s %s Hz", frame_id, len(cands),
+                     cands[0].box.to_list(), cands[0].score, cands[0].features.color,
+                     cands[0].features.frequency_hz)

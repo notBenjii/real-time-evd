@@ -133,16 +133,27 @@ class BeaconFeatures:
     brightness: float | None = None      # 0–1
     blob_area: float | None = None       # pole plamy w pikselach
     duration_s: float | None = None      # jak długo plama już istnieje
+    extra: dict[str, Any] = field(default_factory=dict)   # dowolne dodatkowe cechy części A
+                                                           # (np. crest_factor, halo_saturation)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> BeaconFeatures:
-        """Tworzy cechy ze słownika – brakujące i nieznane klucze są ignorowane."""
-        data = data or {}
-        known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in data.items() if k in known})
+        """Tworzy cechy ze słownika. Brakujące = None, nieznane klucze trafiają do `extra`."""
+        data = dict(data or {})
+        known = {f.name for f in fields(cls)} - {"extra"}
+        extra = {**data.pop("extra", {}), **{k: v for k, v in data.items() if k not in known}}
+        return cls(**{k: v for k, v in data.items() if k in known}, extra=extra)
+
+    def get(self, name: str) -> Any:
+        """Cecha po nazwie – standardowa albo z `extra`; None, gdy jej nie ma."""
+        if name != "extra" and hasattr(self, name):
+            return getattr(self, name)
+        return self.extra.get(name)
 
     def to_dict(self) -> dict[str, Any]:
-        return {f.name: getattr(self, f.name) for f in fields(self)}
+        """Płaski słownik: cechy standardowe + extra (do CSV i klasyfikatora)."""
+        flat = {f.name: getattr(self, f.name) for f in fields(self) if f.name != "extra"}
+        return {**flat, **self.extra}
 
 
 @dataclass
@@ -190,6 +201,8 @@ class FrameResult:
     frame_id: int
     timestamp_s: float
     vehicles: list[EmergencyVehicle] = field(default_factory=list)
+    # Tylko do rysowania i statystyk – NIE trafia do JSON (decyzje kaskady, ramki YOLO).
+    debug: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def emergency_active(self) -> bool:

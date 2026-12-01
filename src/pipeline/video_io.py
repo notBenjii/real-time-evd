@@ -1,18 +1,17 @@
-"""Odczyt filmu i wydajny zapis wyjścia.
+"""Odczyt i zapis wideo przez PyAV (jedno dekodowanie, bez zewnętrznego ffmpeg) + zapis JSONL.
 
-Zapis: klatki idą rurą prosto do ffmpeg (H.264, yuv420p, faststart) – plik od razu
-działa w przeglądarce. Gdy ffmpeg nie ma – fallback OpenCV (mp4v, bez podglądu w przeglądarce).
+Odczyt: klatki BGR uint8 w pełnej rozdzielczości, czas z pts strumienia (poprawny także
+dla filmów o zmiennym FPS). Zapis: H.264 yuv420p + faststart – działa w przeglądarce.
 """
 from __future__ import annotations
 
 import logging
-import shutil
-import subprocess
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterator
 
-import cv2
+import av
 import numpy as np
 
 log = logging.getLogger(__name__)
@@ -23,72 +22,63 @@ class VideoInfo:
     fps: float
     width: int
     height: int
-    frame_count: int
+    frame_count: int          # 0, gdy kontener nie podaje liczby klatek
+
+
+def probe_video(path: str | Path) -> VideoInfo:
+    """Parametry filmu bez dekodowania klatek."""
+    with av.open(str(path)) as container:
+        return _stream_info(container.streams.video[0])
+
+
+def _stream_info(stream: av.video.stream.VideoStream) -> VideoInfo:
+    rate = stream.average_rate or stream.guessed_rate
+    fps = float(rate) if rate else 30.0
+    return VideoInfo(fps, stream.codec_context.width, stream.codec_context.height, stream.frames or 0)
 
 
 class VideoReader:
-    """Iteruje po klatkach: (frame_id, timestamp_s, frame). Czas = frame_id / FPS (czas filmu)."""
+    """Iteruje po klatkach: (frame_id, timestamp_s, klatka BGR)."""
 
     def __init__(self, path: str | Path) -> None:
         if not Path(path).exists():
             raise FileNotFoundError(f"Nie ma pliku wideo: {path}")
-        self.cap = cv2.VideoCapture(str(path))
-        if not self.cap.isOpened():
-            raise ValueError(f"OpenCV nie umie otworzyć {path} (uszkodzony plik lub kodek?)")
-        fps = self.cap.get(cv2.CAP_PROP_FPS)
-        self.info = VideoInfo(fps if fps and fps > 0 else 30.0,
-                              int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-                              int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-                              int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+        try:
+            self.container = av.open(str(path))
+        except av.error.FFmpegError as exc:
+            raise ValueError(f"PyAV nie umie otworzyć {path}: {exc}") from exc
+        self.stream = self.container.streams.video[0]
+        self.stream.thread_type = "AUTO"          # dekodowanie wielowątkowe
+        self.info = _stream_info(self.stream)
 
     def __iter__(self) -> Iterator[tuple[int, float, np.ndarray]]:
-        frame_id = 0
-        while True:
-            ok, frame = self.cap.read()
-            if not ok:
-                break
-            yield frame_id, frame_id / self.info.fps, frame
-            frame_id += 1
+        for frame_id, frame in enumerate(self.container.decode(self.stream)):
+            timestamp_s = float(frame.time) if frame.time is not None else frame_id / self.info.fps
+            yield frame_id, timestamp_s, frame.to_ndarray(format="bgr24")
 
     def close(self) -> None:
-        self.cap.release()
+        self.container.close()
 
 
 class VideoWriter:
-    """Zapis klatek BGR do MP4."""
+    """Zapis klatek BGR do MP4 (H.264) przez PyAV."""
 
-    def __init__(self, path: Path, info: VideoInfo, output_cfg: dict[str, Any]) -> None:
-        self.path = path
-        self.proc: subprocess.Popen | None = None
-        self.cv_writer: cv2.VideoWriter | None = None
-        if shutil.which("ffmpeg"):
-            self.proc = subprocess.Popen(self._ffmpeg_cmd(info, output_cfg), stdin=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL)
-        else:
-            log.warning("Brak ffmpeg – zapis przez OpenCV (mp4v), wideo może nie działać w przeglądarce")
-            self.cv_writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), info.fps,
-                                             (info.width, info.height))
-
-    def _ffmpeg_cmd(self, info: VideoInfo, cfg: dict[str, Any]) -> list[str]:
-        return ["ffmpeg", "-y", "-loglevel", "error",
-                "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{info.width}x{info.height}",
-                "-r", f"{info.fps}", "-i", "-",
-                "-c:v", cfg["video_codec"], "-preset", cfg["ffmpeg_preset"], "-crf", str(cfg["crf"]),
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(self.path)]
+    def __init__(self, path: Path, fps: float, width: int, height: int, output_cfg: dict[str, Any]) -> None:
+        self.container = av.open(str(path), mode="w", options={"movflags": "+faststart"})
+        self.stream = self.container.add_stream(output_cfg["video_codec"],
+                                                rate=Fraction(fps).limit_denominator(1001))
+        self.stream.width, self.stream.height = width - width % 2, height - height % 2   # yuv420p: parzyste
+        self.stream.pix_fmt = "yuv420p"
+        self.stream.options = {"preset": output_cfg["video_preset"], "crf": str(output_cfg["crf"])}
 
     def write(self, frame: np.ndarray) -> None:
-        if self.proc is not None:
-            self.proc.stdin.write(np.ascontiguousarray(frame).data)
-        else:
-            self.cv_writer.write(frame)
+        frame = frame[: self.stream.height, : self.stream.width]
+        video_frame = av.VideoFrame.from_ndarray(frame, format="bgr24")
+        self.container.mux(self.stream.encode(video_frame))
 
     def close(self) -> None:
-        if self.proc is not None:
-            self.proc.stdin.close()
-            if self.proc.wait() != 0:
-                log.error("ffmpeg zakończył się błędem – sprawdź %s", self.path)
-        if self.cv_writer is not None:
-            self.cv_writer.release()
+        self.container.mux(self.stream.encode(None))   # opróżnienie bufora kodera
+        self.container.close()
 
 
 class JsonlWriter:

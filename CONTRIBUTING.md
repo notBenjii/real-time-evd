@@ -2,13 +2,14 @@
 
 ## Gałęzie i PR
 - `main` **zawsze działa**: przed scaleniem przechodzą `python -m pytest -q` i `bash scripts/offline_smoke_test.sh`.
-- Pracujemy na gałęziach per osoba/funkcja: `feat/detector`, `feat/frontend`, `feat/beacon-a`, `fix/...`.
+- Pracujemy na gałęziach per osoba/funkcja: `feat/detector`, `feat/frontend`, `feat/pre-ai`, `fix/...`.
 - Scalanie tylko przez pull request z krótkim opisem: *co*, *dlaczego*, *jak przetestować*.
 - Commit po każdym zakończonym kroku, opis po polsku w trybie „co zrobiono”.
 
 ## Część A (detektor migających świateł)
-- Kod tylko w `src/beacon_a/`. Implementujecie `BeaconSource` (patrz `src/beacon_a/README.md`).
-- Podpięcie = jedna linia w `config.yaml` (`beacon.source`). Reszty kodu nie ruszacie.
+- Kod tylko w `src/beacon_a/`. Część A prowadzi pętlę po klatkach i woła `EmergencyVerifier.process()`
+  z `src/api.py` (przykład w README, „Jak wywołać nas z pętli części A”). Reszty kodu nie ruszacie.
+- Opcjonalnie ta sama logika jako `BeaconSource` (`src/beacon_a/README.md`) – wtedy działa też frontend.
 - Brakujące cechy zwracajcie jako `None` – pipeline to obsługuje.
 
 ## Kod
