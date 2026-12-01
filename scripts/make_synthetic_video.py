@@ -6,7 +6,13 @@ Kogut miga w przedziale [beacon_start_s, beacon_end_s] – można to porównać 
 Zapisuje też etykiety labels/<film>.json, więc od razu działa ewaluacja:
   python -m src.pipeline.run_video videos/synthetic.mp4 && python scripts/eval_video.py latest
 
+Wariant nocny (--night): ciemna scena (średnia jasność < progu nocy części A), koguty dalej
+jasne. Tylko w nocy kaskada wolno szacuje ramkę pojazdu z koguta (`cascade.fallback_box`),
+a „pojazd” z prostokątów nie jest dla YOLO pojazdem – więc to jedyny syntetyczny film, który
+daje alarm przy DOMYŚLNYM configu (smoke test: scripts/offline_smoke_test.sh).
+
 Uruchom: python scripts/make_synthetic_video.py videos/synthetic.mp4
+         python scripts/make_synthetic_video.py videos/synthetic_night.mp4 --night
 """
 from __future__ import annotations
 
@@ -29,14 +35,20 @@ VEHICLE = (250, 160, 390, 260)          # x_min, y_min, x_max, y_max
 BEACON_LEFT = (285, 145, 315, 160)
 BEACON_RIGHT = (325, 145, 355, 160)
 BLINKER = (100, 300, 115, 310)
+# Jasność (szarość) elementów sceny: dzień/zmierzch i noc (noc: średnia jasność klatki ~25)
+PALETTES = {
+    "day": {"sky": 60, "road": 80, "vehicle": 200, "roof": 180},
+    "night": {"sky": 12, "road": 22, "vehicle": 55, "roof": 45},
+}
 
 
-def draw_frame(t: float, beacon_start_s: float, beacon_end_s: float) -> np.ndarray:
+def draw_frame(t: float, beacon_start_s: float, beacon_end_s: float, night: bool = False) -> np.ndarray:
     """Rysuje jedną klatkę dla czasu t (sekundy)."""
-    frame = np.full((HEIGHT, WIDTH, 3), 60, np.uint8)
-    cv2.rectangle(frame, (0, 220), (WIDTH, HEIGHT), (80, 80, 80), -1)            # droga
-    cv2.rectangle(frame, VEHICLE[:2], VEHICLE[2:], (200, 200, 200), -1)          # pojazd
-    cv2.rectangle(frame, (VEHICLE[0], 140), (VEHICLE[2] - 20, VEHICLE[1]), (180, 180, 180), -1)
+    p = PALETTES["night" if night else "day"]
+    frame = np.full((HEIGHT, WIDTH, 3), p["sky"], np.uint8)
+    cv2.rectangle(frame, (0, 220), (WIDTH, HEIGHT), (p["road"],) * 3, -1)        # droga
+    cv2.rectangle(frame, VEHICLE[:2], VEHICLE[2:], (p["vehicle"],) * 3, -1)      # pojazd
+    cv2.rectangle(frame, (VEHICLE[0], 140), (VEHICLE[2] - 20, VEHICLE[1]), (p["roof"],) * 3, -1)
     if beacon_start_s <= t < beacon_end_s:
         phase = int(t * 8) % 2                                                     # 4 Hz, naprzemiennie
         left_color, right_color = ((255, 60, 0), (40, 40, 90)) if phase else ((90, 40, 40), (0, 0, 255))
@@ -48,12 +60,12 @@ def draw_frame(t: float, beacon_start_s: float, beacon_end_s: float) -> np.ndarr
 
 
 def make_synthetic_video(path: Path, seconds: float = 6.0, fps: float = 30.0,
-                         beacon_start_s: float = 2.0, beacon_end_s: float = 5.0) -> Path:
+                         beacon_start_s: float = 2.0, beacon_end_s: float = 5.0, night: bool = False) -> Path:
     """Zapisuje film MP4 i zwraca jego ścieżkę."""
     path.parent.mkdir(parents=True, exist_ok=True)
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (WIDTH, HEIGHT))
     for i in range(int(seconds * fps)):
-        writer.write(draw_frame(i / fps, beacon_start_s, beacon_end_s))
+        writer.write(draw_frame(i / fps, beacon_start_s, beacon_end_s, night))
     writer.release()
     log.info("Zapisano %s (%.1f s, kogut %.1f–%.1f s)", path, seconds, beacon_start_s, beacon_end_s)
     return path
@@ -66,7 +78,8 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float, default=6.0)
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--labels", type=Path, default=Path("labels"), help="katalog etykiet")
+    parser.add_argument("--night", action="store_true", help="ciemna scena (alarm przy domyślnym configu)")
     args = parser.parse_args()
-    make_synthetic_video(args.output, args.seconds, args.fps)
+    make_synthetic_video(args.output, args.seconds, args.fps, night=args.night)
     labels = VideoLabels(args.output.name, "positive", [Interval(2.0, 5.0)])   # jak domyślne beacon_*_s
     log.info("Etykiety: %s", save_labels(labels, args.labels / f"{args.output.stem}.json"))
