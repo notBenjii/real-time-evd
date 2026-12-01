@@ -44,6 +44,12 @@ Legenda: ✅ zrobione · 🔜 następne · ⏳ czeka na dane/decyzję
 - ✅ CI (GitHub Actions): pytest + smoke test na każdym PR; nocny film syntetyczny
   (`make_synthetic_video.py --night`) daje alarm przy DOMYŚLNYM configu – test regresji detekcji
 
+- ✅ `scripts/tune_thresholds.py`: siatka progów (`tuning.grid`) -> F1 / FA / TTAL / FPS, wybór przy
+  ograniczeniach, `best.yaml` – czeka na oznaczone nagrania
+- ✅ Klasyfikator cech (`mode: model`): `collect_features.py` (debug.jsonl + labels -> CSV, miniatury),
+  `train_feature_classifier.py` (LogisticRegression -> OpenVINO IR, ocena wg filmu),
+  wektor cech `src/fusion/feature_vector.py` – czeka na oznaczone nagrania
+
 ## Modele (domyślnie DWA jednoklasowe – każde źródło ma oznaczoną tylko jedną klasę)
 - `vehicle_model` → `siren_vehicle` (pełna klatka + wycinki), `lightbar_model` → `lightbar`
   (TYLKO ciasne wycinki ROI). Osobne ścieżki, urządzenia, progi (config: `detector.models`).

@@ -370,8 +370,10 @@ tracker:
 
 # --- Klasyfikator cech (strefy NO / UNSURE / YES) ----------------------------
 feature_classifier:
-  mode: "rules"             # "rules" (reguły poniżej) lub "model" (ONNX/OpenVINO)
+  mode: "rules"             # "rules" (reguły poniżej) lub "model" (wytrenowany, OpenVINO):
+                            # scripts/collect_features.py -> scripts/train_feature_classifier.py
   model_xml: "models/feature_classifier/feature_classifier.xml"
+  model_device: "CPU"       # model ma kilkanaście wag – CPU wystarcza
   low: 0.3                  # score < low  -> NO
   high: 0.8                 # score >= high -> YES, pomiędzy -> UNSURE
   led_filter:               # LED-y / PWM (reklamy, światła dzienne, wyświetlacze) – po weryfikacji YOLO
@@ -494,6 +496,19 @@ evaluation:
                             # (0.8 gubi karetkę ze skrzyżowania; to narzędzie ma NIE przeoczyć koguta)
   suspect_gap_s: 1.0        # ...a kandydaci bliżej niż tyle sekund to ten sam moment
   suspect_min_duration_s: 0.3   # krótsze momenty pomijamy (kogut miga sekundami)
+
+# --- Strojenie progów (scripts/tune_thresholds.py) ---------------------------------
+# Każda kombinacja wartości z `grid` = jeden przebieg pipeline'u na każdym oznaczonym nagraniu.
+# Wybór: najwyższe F1 przy spełnionych ograniczeniach (null = bez ograniczenia).
+tuning:
+  grid:
+    feature_classifier.low: [0.2, 0.3, 0.4]
+    feature_classifier.high: [0.7, 0.8, 0.9]
+    temporal.on_delay_s: [0.0, 0.1, 0.2]
+  max_false_alarm_rate: 0.05  # maks. odsetek klatek bez koguta z alarmem
+  max_false_episodes: null    # maks. liczba fałszywych epizodów alarmu (wszystkie filmy razem)
+  max_ttal_ms: 1000           # maks. średni czas od pierwszego błysku do alarmu
+  max_missed_intervals: 0     # ile przedziałów migania wolno przegapić
 
 # --- Ścieżki --------------------------------------------------------------------
 paths:
