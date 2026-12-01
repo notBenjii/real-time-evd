@@ -5,3 +5,57 @@ gatherUsageStats = false
 address = "localhost"
 headless = true
 maxUploadSize = 2048
+enableStaticServing = true          # app/static/ – czcionki serwowane lokalnie (działa offline)
+
+# ---------------------------------------------------------------------------------------------
+# System wizualny (app/theme.py ma te same wartości jako stałe – trzymać w zgodzie)
+#   Primary    #0F2A4A  granat – identyfikacja (znak, nagłówki)
+#   Secondary  #475569  łupek – elementy pomocnicze
+#   Accent     #1D4ED8  błękit – najważniejsze akcje (przyciski primary, aktywne zakładki, suwaki)
+#   Background #F6F7F9, Surface #FFFFFF, Border #E2E8F0 (karty) / #CBD5E1 (pola formularzy)
+#   Text       #0F172A / #475569 (kontrast na tle 16.7:1 / 7.1:1 – WCAG AAA / AA)
+#   Success #15803D, Warning #B45309, Error #B91C1C, Info #0369A1 (5.0–6.5:1 na białym – AA)
+#   Biały tekst na przycisku Accent: 6.7:1
+# ---------------------------------------------------------------------------------------------
+[theme]
+base = "light"
+primaryColor = "#1D4ED8"
+backgroundColor = "#F6F7F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+showWidgetBorder = true
+linkColor = "#1D4ED8"
+linkUnderline = false
+
+redColor = "#B91C1C"
+orangeColor = "#B45309"
+yellowColor = "#B45309"
+greenColor = "#15803D"
+blueColor = "#0369A1"
+grayColor = "#475569"
+violetColor = "#5B21B6"
+
+font = "Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+headingFont = "Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+codeFont = "'JetBrains Mono', Consolas, 'Courier New', monospace"
+baseFontSize = 15
+baseFontWeight = 400
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+headingFontSizes = ["1.75rem", "1.25rem", "1.0625rem", "1rem", "0.9375rem", "0.875rem"]
+metricValueFontSize = "1.625rem"
+metricValueFontWeight = 600
+
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
+
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+dataframeHeaderTextColor = "#475569"
+
+chartCategoricalColors = ["#1D4ED8", "#B91C1C", "#475569", "#0369A1", "#B45309", "#15803D"]
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F7F9"
+borderColor = "#E2E8F0"
