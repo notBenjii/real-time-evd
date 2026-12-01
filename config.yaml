@@ -369,6 +369,9 @@ detector:
   cache_dir: "models/.ov_cache"  # cache skompilowanych modeli OpenVINO: start na GPU/NPU w sekundy,
                                  # nie dziesiątki sekund (null = bez cache)
   verify_interval_s: 0.5    # wynik YOLO dla danego tracka ważny przez tyle sekund
+  verify_negative_interval_s: 0.1   # …ale wynik BEZ koguta (verify_negative_classes) sprawdzamy ponownie
+  verify_negative_classes: [lightbar]  # częściej: jeden chybiony wycinek (kogut zgaszony) blokował alarm
+                             # na 0.5 s; karetka 80% -> 86% klatek, 1. alarm 1.22 -> 0.85 s (0 = co klatkę)
   models:
     vehicle_model:          # pojazd z kogutem
       enabled: true
