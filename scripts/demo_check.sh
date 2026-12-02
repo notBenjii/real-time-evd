@@ -106,7 +106,7 @@ real_videos() {  # wszystkie oznaczone nagrania (poza syntetycznymi) z presetem 
     local stem; stem="$(basename "$video" .mp4)"
     case "$stem" in synthetic*) continue ;; esac
     [ -f "labels/$stem.json" ] || continue
-    "$PY" -m src.pipeline.run_video "$video" --preset demo --no-video $MAXF --out "$OUT/real/$stem" \
+    "$PY" -m src.pipeline.run_video "$video" --preset demo --no-video --deterministic $MAXF --out "$OUT/real/$stem" \
       >"$OUT/real/$stem.log" 2>&1 || { echo "$stem: BŁĄD"; continue; }
     runs+=("$OUT/real/$stem")
   done

@@ -95,10 +95,18 @@ def _merge_stats(verifier: EmergencyVerifier, beacon_timer: StageTimer, reader: 
     stats["stage_ms_per_frame"].update(beacon_timer.summary_ms(verifier.frames))
     info = reader.info
     stats.update({"beacon_source": config["beacon"]["source"], "decoder": info.backend,
+                  "deterministic": bool(config.get("deterministic")),
                   "preset": config.get("active_preset"),
                   "source_resolution": [info.source_width, info.source_height],
                   "work_resolution": [info.width, info.height]})
     return stats
+
+
+def deterministic_overrides(enabled: bool) -> dict[str, Any]:
+    """Tryb powtarzalny: asynchroniczna pełna klatka jest odbierana „gdy gotowa”, więc to, w której
+    klatce dociera wynik, zależy od obciążenia komputera – a to zmienia ścieżkę wycinków i zdarzenia
+    na granicy progów. Synchronicznie ten sam film + config = ten sam wynik."""
+    return {"full_frame.async_inference": False, "deterministic": True} if enabled else {}
 
 
 def parse_overrides(pairs: list[str]) -> dict[str, Any]:
@@ -138,6 +146,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", action="append", default=None, metavar="URZĄDZENIE|MODEL=URZĄDZENIE",
                         help="CPU / GPU / NPU / AUTO dla wszystkich modeli albo np. lightbar_model=NPU")
     parser.add_argument("--no-video", action="store_true", help="bez zapisu wideo (czysty pomiar FPS)")
+    parser.add_argument("--deterministic", action="store_true",
+                        help="wynik niezależny od obciążenia komputera (synchroniczna pełna klatka) – do porównań "
+                             "i strojenia; wolniej, więc nie do pomiaru FPS")
     parser.add_argument("--explain", action="store_true",
                         help="pokaż na nagraniu KAŻDEGO kandydata na kogut z werdyktem i powodem")
     parser.add_argument("--max-frames", type=int, default=None)
@@ -158,6 +169,7 @@ def main() -> None:
     overrides.update(device_overrides(config, args.device))
     if args.no_video:
         overrides["output.write_video"] = False
+    overrides.update(deterministic_overrides(args.deterministic))
     if args.explain:
         overrides["output.draw.explain"] = True
     if args.mode == "benchmark":
