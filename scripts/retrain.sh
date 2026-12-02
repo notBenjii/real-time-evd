@@ -21,6 +21,7 @@ for arg in "${@:2}"; do
   esac
 done
 PY=".venv/bin/python"
+[ -x "$PY" ] || PY=".venv/Scripts/python.exe"   # Windows (Git Bash)
 [ "$TARGET" = "all" ] && MODELS=(vehicle lightbar) || MODELS=("$TARGET")
 
 open_progress_window() {

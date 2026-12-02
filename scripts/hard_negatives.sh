@@ -40,6 +40,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 PY=".venv/bin/python"
+[ -x "$PY" ] || PY=".venv/Scripts/python.exe"   # Windows (Git Bash)
 RUN_DIR_FILE="datasets/raw/hard_negatives/last_run.txt"   # które outputs/all_* zbierać w kroku collect (po linii)
 
 should_run() {   # czy krok $1 ma się wykonać (wg --from / --only)
