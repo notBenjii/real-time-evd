@@ -1,0 +1,11 @@
+{
+  "video": "pd_policja.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 4.1,
+      "end_s": 7.533,
+      "first_flash_s": null
+    }
+  ]
+}

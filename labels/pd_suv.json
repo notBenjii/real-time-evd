@@ -1,0 +1,11 @@
+{
+  "video": "pd_suv.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 1.167,
+      "end_s": 17.45,
+      "first_flash_s": null
+    }
+  ]
+}

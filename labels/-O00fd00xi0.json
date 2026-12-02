@@ -1,0 +1,56 @@
+{
+  "video": "-O00fd00xi0.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 1.3,
+      "end_s": 2.433,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 3.567,
+      "end_s": 20.2,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 20.733,
+      "end_s": 23.267,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 27.333,
+      "end_s": 45.3,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 46.567,
+      "end_s": 56.967,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 57.733,
+      "end_s": 76.7,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 77.867,
+      "end_s": 84.467,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 87.7,
+      "end_s": 98.6,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 99.333,
+      "end_s": 111.1,
+      "first_flash_s": null
+    },
+    {
+      "start_s": 111.9,
+      "end_s": 115.933,
+      "first_flash_s": null
+    }
+  ]
+}
