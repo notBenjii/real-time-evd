@@ -72,7 +72,7 @@ def save_thumbs(rows: list[dict[str, Any]], video_path: Path, out_dir: Path, mar
     out_dir.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(str(video_path))
     frame_id = 0
-    while wanted and (ok := cap.grab()):
+    while wanted and cap.grab():
         if frame_id in wanted:
             _, frame = cap.retrieve()
             for row in wanted.pop(frame_id):

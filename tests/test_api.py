@@ -12,7 +12,7 @@ from scripts.make_synthetic_video import BEACON_LEFT, BEACON_RIGHT, make_synthet
 from src.api import EmergencyVerifier, OutputWriter
 from src.config import load_config, resolve_path
 from src.pipeline.video_io import VideoReader
-from src.types import BeaconCandidate, BeaconFeatures, Box
+from src.types import BeaconCandidate, Box
 
 CFG = load_config()
 pytestmark = pytest.mark.skipif(not resolve_path(CFG["detector"]["models"]["vehicle_model"]["model_xml"]).exists(),

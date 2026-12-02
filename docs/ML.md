@@ -344,8 +344,8 @@ Ustawienia: `config.yaml → detector.models`, role klas: `config.yaml → class
 
    **Uwaga (pomiar 2.12):** przy obecnych rolach wykrycia `siren_vehicle` nie wpływają na wynik –
    z modelem i bez niego decyzje, ramki i pewność są identyczne co do bajtu (`pd_straz`,
-   `skrzyzowanie`). Model liczy się więc na marne na każdej pełnej klatce; na laptopie pokazowym
-   warto go wyłączyć (`detector.models.vehicle_model.enabled: false`) – zysk FPS bez zmiany jakości.
+   `skrzyzowanie`). Model liczyłby się więc na marne na każdej pełnej klatce, dlatego presety pokazowe
+   (`demo*` w `config.yaml`) go wyłączają – zysk FPS bez zmiany jakości.
 4. **Pewność alarmu** łączy dowody wzorem *noisy-OR*: `1 − (1 − 0,9·miganie)(1 − 0,6·pojazd)(1 − 1,0·kogut)`.
    Każdy dowód podnosi pewność, a najmocniejszy jest kogut z naszego modelu.
 

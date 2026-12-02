@@ -3,8 +3,34 @@
 Wykrywanie **aktywnych** pojazdów uprzywilejowanych (włączony, migający kogut) na nagraniach
 z kamery samochodowej. Intel Edge AI Challenge. Cała inferencja lokalnie przez **Intel OpenVINO**.
 
-> README jest uzupełniane etapami (instalacja, dane, trening, eksport, uruchomienie, ewaluacja,
-> „Jak podpiąć część A”, „Jak dodać nową klasę”).
+Dane, trening i modele: [docs/ML.md](docs/ML.md).
+
+## Prezentacja na laptopie Intel (HP EliteBook 840 G11, Core Ultra 7 165U, Ubuntu)
+
+Przygotowanie (raz, z internetem):
+```bash
+git pull
+bash scripts/get_models.sh            # modele z najnowszego wydania models-* (GitHub Releases)
+source .venv/bin/activate
+```
+
+Na pokazie (offline):
+```bash
+bash scripts/pokaz.sh videos/film.mp4           # okno na żywo z wyjaśnieniami (spacja = pauza, q = wyjście)
+bash scripts/pokaz.sh videos/film.mp4 plik      # wynik do plików: outputs/pokaz_<film>/annotated.mp4 + frames.jsonl
+bash scripts/pokaz.sh videos/film.mp4 fps       # pomiar FPS całego pipeline'u
+EVD_PRESET=demo streamlit run app/streamlit_app.py   # frontend w przeglądarce (http://localhost:8501)
+```
+
+Film od jury (wynik wymagany regulaminem: wideo z adnotacjami i FPS + JSONL na klatkę):
+```bash
+python -m src.pipeline.run_video /ścieżka/do/filmu.mp4 --preset demo --out outputs/jury
+```
+
+Preset `demo` (`config.yaml -> presets`): pełna klatka (model COCO) i model kogutów na iGPU, CPU dla
+części A i dekodowania, tryb powtarzalny (te same decyzje co na Macu – sprawdzone co do bajtu).
+Gdy GPU sprawia kłopot: `bash scripts/pokaz.sh videos/film.mp4 cpu`. Pełna próba generalna:
+`bash scripts/demo_check.sh` (sekcja niżej).
 
 ## Instalacja
 
@@ -207,7 +233,9 @@ EVD_PRESET=demo streamlit run app/streamlit_app.py
 ```
 
 Presety to nazwane zestawy nadpisań w `config.yaml -> presets` (nie mylić z `beacon_a.profile` części A).
-`demo`: pełna klatka (`device_full`) i model kogutów na `GPU`. Skompilowane modele trafiają do
+`demo`: pełna klatka (`car_model.device_full`, COCO) i model kogutów na `GPU`, `vehicle_model`
+wyłączony (przy obecnych rolach nie zmienia wyniku – identyczne `frames.jsonl`, a kosztuje pełną
+klatkę 640), tryb powtarzalny (`full_frame.async_inference: false`). Skompilowane modele trafiają do
 `detector.cache_dir` (`models/.ov_cache`), więc kolejne uruchomienia startują szybciej.
 Użyty preset jest zapisywany w `stats.json -> preset`.
 
