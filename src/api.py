@@ -75,6 +75,8 @@ class EmergencyVerifier:
         self.detector = detector or create_detector(config)
         self.scout = FullFrameScout(self.detector, config, self.roles, fps)
         self.verifier = RoiVerifier(self.detector, config["detector"], fps, self.scout)
+        self.lightbar_seen: dict[int, int] = {}   # pamięć koguta per tor (cascade.lightbar_hold_s)
+        self.lightbar_hold = seconds_to_frames(config["cascade"].get("lightbar_hold_s", 0.0), fps)
         self.last_frame_id, self.frame_size = -1, (0, 0)
         self.full_frame_fresh = False
         self.temporal = TemporalFilter(config["temporal"], fps)
@@ -130,8 +132,15 @@ class EmergencyVerifier:
         with self.timer.stage("3_kaskada_z_yolo"):
             self.verifier.set_frame(frame, frame_id)
             ctx = CascadeContext(self.classifier, self.roles, self.config, frame.shape[1], frame.shape[0],
-                                 memory=self.vehicle_memory, frame_id=frame_id)
+                                 memory=self.vehicle_memory, frame_id=frame_id,
+                                 lightbar_seen=self.lightbar_seen, lightbar_hold_frames=self.lightbar_hold)
+            self._forget_old_lightbars(frame_id)
             return run_cascade(candidates, self.thresholds, self.verifier, ctx, self.funnel)
+
+    def _forget_old_lightbars(self, frame_id: int) -> None:
+        """Usuwa z pamięci koguta tory, których potwierdzenie już wygasło."""
+        for tid in [t for t, seen in self.lightbar_seen.items() if frame_id - seen > self.lightbar_hold]:
+            del self.lightbar_seen[tid]
 
     def _finish(self, frame_id: int, timestamp_s: float, decisions: list) -> FrameResult:
         with self.timer.stage("4_wygladzanie"):

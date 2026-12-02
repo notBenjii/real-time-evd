@@ -6,8 +6,9 @@ from src.config import load_config, merge_overrides
 from src.data.make_roi_dataset import labels_in_crop, make_roi_dataset
 from src.types import Box
 
-# Bez trudnych negatywów z dysku (scripts/mine_negatives.py) – liczymy tylko wycinki z danych testu.
-CFG = merge_overrides(load_config(), {"train.lightbar.roi_dataset.hard_negatives": None})
+# Bez wycinków z filmów na dysku (mine_negatives / mine_positives) – tylko wycinki z danych testu.
+CFG = merge_overrides(load_config(), {"train.lightbar.roi_dataset.hard_negatives": None,
+                                    "train.lightbar.roi_dataset.video_positives": None})
 
 
 def test_labels_relative_to_crop_and_min_visible():

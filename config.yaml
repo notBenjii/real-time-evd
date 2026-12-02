@@ -510,6 +510,8 @@ match:
 cascade:
   verify_yes: true          # czy dla YES też uruchamiać YOLO (box_2d + weto)
   require_lightbar: true    # alarm tylko, gdy detektor widzi kogut (rola lightbar) przy plamie
+  lightbar_hold_s: 1.0      # potwierdzenie koguta „trzyma się” toru plamy tyle sekund (model koguta widzi
+                            # go co kilka klatek: rozmycie, prześwietlenie, faza migania); 0 = tylko bieżąca
   veto_enabled: true        # YES bez auta pod plamą = brak alarmu (latarnie, reklamy, znaki)
   fallback_box:             # gdy brak ramki pojazdu: box_2d szacowany z koguta
     enabled: false          # wyłączone: KAŻDY alarm wymaga wykrytego auta (car_model / vehicle_model)
@@ -675,3 +677,6 @@ train:
       seed: 0
       hard_negatives: "datasets/raw/hard_negatives/lightbar_crops"   # wycinki z fałszywych alarmów
                                 # (scripts/mine_negatives.py); dokładane do train; brak katalogu = nic
+      video_positives: "datasets/raw/video_positives/lightbar_crops"   # koguty z naszych filmów
+                                # (scripts/mine_positives.py, po przeglądzie); brak katalogu = nic
+      video_positives_repeat: 2 # powielenie (kilkaset wycinków wobec ~7.5 tys. z Roboflow)

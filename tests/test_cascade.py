@@ -73,6 +73,19 @@ def test_default_config_requires_car_and_lightbar(monkeypatch):
     assert not run([cand(0.9)], [VEHICLE])[0][0].alarm                       # światło auta bez koguta
 
 
+def test_lightbar_memory_on_track():
+    """Kogut potwierdzony na torze „trzyma się” lightbar_hold_frames klatek, potem wygasa."""
+    lightbar = VehicleDetection(Box(298, 98, 322, 110), "lightbar", 0.9)
+    seen: dict[int, int] = {}
+    ctx = lambda fid: make_ctx(**{"cascade.require_lightbar": True})            # noqa: E731
+    def decide_at(fid, dets):
+        c = ctx(fid); c.frame_id, c.lightbar_seen, c.lightbar_hold_frames = fid, seen, 10
+        return run_cascade([cand(0.9)], Thresholds(0.3, 0.8), FakeVerifier(dets), c, Funnel())[0]
+    assert decide_at(0, [VEHICLE, lightbar]).alarm                              # kogut widoczny
+    assert decide_at(5, [VEHICLE]).alarm                                        # chwilowo nie: pamięć
+    assert not decide_at(20, [VEHICLE]).alarm                                   # po 10 klatkach wygasło
+
+
 def test_suppress_role_rejects():
     light = VehicleDetection(Box(295, 90, 325, 130), "traffic_light", 0.9)
     d = run([cand(0.9)], [VEHICLE, light])[0][0]
