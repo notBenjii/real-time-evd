@@ -8,7 +8,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -160,10 +163,44 @@ def cached_detector(detector_json: str) -> Any:
     return create_detector({"detector": json.loads(detector_json)})
 
 
+@st.cache_resource
+def detector_lock(detector_json: str) -> threading.Lock:
+    """Blokada do detektora z cached_detector (ten sam klucz): wspólny detektor obsługuje jedną analizę naraz.
+
+    Każda sesja przeglądarki dostaje TEN SAM obiekt detektora, a jego kolejki żądań OpenVINO trzymają
+    wyniki pod numerami zadań 0..n – dwie analizy naraz kasowały sobie wyniki (KeyError: 0).
+    """
+    return threading.Lock()
+
+
+@contextmanager
+def exclusive(lock: threading.Lock, on_wait: Callable[[], Any]) -> Iterator[None]:
+    """Trzyma blokadę przez całą analizę; gdy jest zajęta, woła on_wait() (komunikat) i czeka na swoją kolej."""
+    if not lock.acquire(blocking=False):
+        on_wait()
+        lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def run_analysis(video: Path, config: dict[str, Any], overrides: dict[str, Any], preview: dict[str, Any]) -> Path:
     """Uruchamia process_video z paskiem postępu i podglądem; zwraca katalog przebiegu."""
     effective = merge_overrides(config, overrides)
-    detector = cached_detector(json.dumps(effective["detector"], sort_keys=True))
+    key = json.dumps(effective["detector"], sort_keys=True)
+    detector = cached_detector(key)
+    waiting = st.empty()
+    with exclusive(detector_lock(key), lambda: waiting.info(
+            "Trwa inna analiza na tych samych modelach – ta ruszy, gdy tamta się skończy.",
+            icon=":material/hourglass_top:")):
+        waiting.empty()
+        return _run_locked(video, config, overrides, preview, detector)
+
+
+def _run_locked(video: Path, config: dict[str, Any], overrides: dict[str, Any], preview: dict[str, Any],
+                detector: Any) -> Path:
+    """Właściwa analiza – wywoływana tylko z blokadą detektora (run_analysis)."""
     with st.container(border=True):
         st.markdown("**:material/monitoring: Przetwarzanie**")
         progress = st.progress(0.0, "Uruchamianie")
