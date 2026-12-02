@@ -9,7 +9,10 @@ def test_demo_preset_moves_networks_to_gpu(monkeypatch):
     cfg = load_config(preset="demo")
     models = cfg["detector"]["models"]
     assert cfg["active_preset"] == "demo"
-    assert models["vehicle_model"]["device_full"] == "GPU" and models["lightbar_model"]["device"] == "GPU"
+    assert models["car_model"]["device_full"] == "GPU" and models["lightbar_model"]["device"] == "GPU"
+    # vehicle_model nie zmienia wyniku przy obecnych rolach (box_2d z COCO) – na pokazie wyłączony
+    assert models["vehicle_model"]["enabled"] is False
+    assert cfg["full_frame"]["async_inference"] is False      # tryb powtarzalny: decyzje jak na Macu
     assert load_config()["active_preset"] is None
 
 

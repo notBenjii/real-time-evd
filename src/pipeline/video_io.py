@@ -296,14 +296,37 @@ class VideoWriter:
                      None)
         if codec is None:
             raise RuntimeError(f"Żaden koder z output.video_codecs nie działa: {output_cfg['video_codecs']}")
-        self.container = av.open(str(path), mode="w", options={"movflags": "+faststart"})
-        self.stream = _add_stream(self.container, codec, fps, width, height, output_cfg)
-        self.codec, self.encode_s = codec, 0.0        # encode_s = czas pracy wątku kodera
+        self.path, self.fps, self.cfg, self.frames = path, fps, output_cfg, 0
+        self._open(codec, width, height)
+        self.encode_s = 0.0                           # czas pracy wątku kodera
         self.queue: queue.Queue = queue.Queue(maxsize=output_cfg["video_queue_size"])
         self.error: BaseException | None = None
         self.thread = threading.Thread(target=self._encode_loop, name="video-writer", daemon=True)
         self.thread.start()
         log.info("Koder wideo wyjściowego: %s (%dx%d, w osobnym wątku)", codec, width, height)
+
+    def _open(self, codec: str, width: int, height: int) -> None:
+        self.container = av.open(str(self.path), mode="w", options={"movflags": "+faststart"})
+        self.stream = _add_stream(self.container, codec, self.fps, width, height, self.cfg)
+        self.codec = codec
+
+    def _encode(self, frame: np.ndarray) -> None:
+        """Koduje klatkę. Gdy koder sprzętowy odmówi już na pierwszej klatce (VideoToolbox potrafi
+        przejść próbę, a w długo działającym procesie, np. frontendzie, odmówić przy drugim filmie),
+        zapis przełącza się na libx264 – analiza nie przerywa się z powodu samego wideo."""
+        try:
+            self.container.mux(self.stream.encode(av.VideoFrame.from_ndarray(frame, format="bgr24")))
+        except av.error.FFmpegError as exc:
+            if self.frames or self.codec == "libx264" or "libx264" not in av.codecs_available:
+                raise
+            log.warning("Koder %s odmówił (%s) – zapis wideo przez libx264", self.codec, exc)
+            try:
+                self.container.close()
+            except av.error.FFmpegError:
+                pass
+            self._open("libx264", self.stream.width, self.stream.height)
+            self.container.mux(self.stream.encode(av.VideoFrame.from_ndarray(frame, format="bgr24")))
+        self.frames += 1
 
     def write(self, frame: np.ndarray) -> None:
         """Oddaje klatkę do zakodowania (czeka tylko, gdy kolejka jest pełna)."""
@@ -323,7 +346,7 @@ class VideoWriter:
             while (frame := self.queue.get()) is not None:
                 start = time.perf_counter()
                 frame = frame[: self.stream.height, : self.stream.width]
-                self.container.mux(self.stream.encode(av.VideoFrame.from_ndarray(frame, format="bgr24")))
+                self._encode(frame)
                 self.encode_s += time.perf_counter() - start
             finished = True
             self.container.mux(self.stream.encode(None))   # opróżnienie bufora kodera

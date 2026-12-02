@@ -621,16 +621,30 @@ tuning:
 # albo zmienna środowiskowa EVD_PRESET=demo (działa też dla frontendu i skryptów *.sh).
 # NIE mylić z `beacon_a.profile` (ustawienia części A, np. cctv).
 presets:
+  # Wspólne dla demo*: (1) pełna klatka = COCO (car_model) na iGPU – to on daje box_2d
+  # (classes.roles.vehicle); (2) vehicle_model wyłączony – przy obecnych rolach jego wykrycia nie
+  # zmieniają wyniku (z nim i bez: identyczne frames.jsonl, 2026-12-02), a kosztuje pełną klatkę 640;
+  # (3) tryb powtarzalny – na wolniejszym CPU laptopa asynchroniczna pełna klatka spóźniała się
+  # i dawała inne decyzje niż na Macu; pełna klatka liczy się co 0.25 s, więc czekanie kosztuje mało.
   demo:                     # laptop Intel na prezentacji: sieci na iGPU, CPU dla części A i dekodowania
-    detector.models.vehicle_model.device_full: GPU   # pełna klatka (async, liczy się w tle)
+    detector.models.car_model.device_full: GPU       # pełna klatka (COCO -> box_2d)
     detector.models.lightbar_model.device: GPU       # kogut na wycinkach
+    detector.models.vehicle_model.enabled: false
+    full_frame.async_inference: false
+    deterministic: true
   demo_x264:                # jak demo, ale wideo kodowane programowo (libx264): sprzętowy koder QSV dzieli
-    detector.models.vehicle_model.device_full: GPU   # iGPU z sieciami – na Core Ultra 7 155H z wideo
+    detector.models.car_model.device_full: GPU       # iGPU z sieciami – na Core Ultra 7 155H z wideo
     detector.models.lightbar_model.device: GPU       # demo+QSV ~40 FPS, demo+x264 ~40–45, cpu+QSV ~47
+    detector.models.vehicle_model.enabled: false
+    full_frame.async_inference: false
+    deterministic: true
     output.video_codecs: [libx264]                   # (docs/BENCHMARKS.md, sekcja 5); na 165U do zmierzenia
   demo_npu:                 # jak demo, ale model kogutów na NPU (stały rozmiar wejścia 384 – NPU tego wymaga);
-    detector.models.vehicle_model.device_full: GPU   # iGPU i NPU liczą równolegle, CPU wolne dla części A
+    detector.models.car_model.device_full: GPU       # iGPU i NPU liczą równolegle, CPU wolne dla części A
     detector.models.lightbar_model.device: NPU
+    detector.models.vehicle_model.enabled: false
+    full_frame.async_inference: false
+    deterministic: true
   cpu: {}                   # wszystko na CPU (domyślne ustawienia; do porównań)
   mechanika:                # testy i film syntetyczny: na nim NIE MA aut, więc wyłączamy wymóg auta pod plamą
     detector.models.car_model.enabled: false   # (tests/conftest.py, offline_smoke_test.sh); stara kaskada:

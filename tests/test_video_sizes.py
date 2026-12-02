@@ -80,3 +80,16 @@ def test_rotation_from_metadata(tmp_path):
     _, _, frame = next(iter(reader))
     reader.close()
     assert frame.shape == (640, 360, 3) and (reader.info.source_width, reader.info.source_height) == (360, 640)
+
+
+def test_writer_falls_back_to_libx264_when_hw_encoder_refuses(tmp_path, monkeypatch):
+    """Koder przeszedł próbę, ale odmawia przy pierwszej prawdziwej klatce -> libx264, plik poprawny."""
+    import src.pipeline.video_io as vio
+    monkeypatch.setattr(vio, "_codec_works", lambda *a: True)
+    path = tmp_path / "out.mp4"
+    writer = VideoWriter(path, 30.0, 64, 48, {**CFG["output"], "video_codecs": ["mpeg4"]})  # nv12 -> odmowa
+    for i in range(10):
+        writer.write(draw_frame(i / 30.0, 2.0, 5.0)[:48, :64].copy())
+    writer.close()
+    assert writer.codec == "libx264"
+    assert sum(1 for _ in VideoReader(path, CFG["video"])) == 10
