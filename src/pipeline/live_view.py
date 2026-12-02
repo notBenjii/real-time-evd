@@ -106,18 +106,28 @@ class CvViewer:
     """Okno OpenCV z obsługą klawiszy."""
 
     def __init__(self, title: str) -> None:
-        self.title, self.closed = title, False
+        self.title, self.closed, self.shown = title, False, False
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
         cv2.setWindowTitle(WINDOW, title)
 
     def show(self, frame: np.ndarray) -> None:
         cv2.imshow(WINDOW, frame)
+        self.shown = True
 
     def poll_key(self) -> str | None:
         key = cv2.waitKey(1) & 0xFF
-        if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+        if self.shown and not self._visible():
             self.closed = True
         return {32: " ", ord("q"): "q", 27: "q"}.get(key)
+
+    @staticmethod
+    def _visible() -> bool:
+        """Czy okno jest jeszcze otwarte (zamknięcie krzyżykiem = koniec). Backend Qt (Linux) rzuca
+        błąd zamiast zwrócić wartość, gdy okno nie jest gotowe – wtedy uznajemy, że jest otwarte."""
+        try:
+            return cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1
+        except cv2.error:
+            return True
 
     def close(self) -> None:
         cv2.destroyAllWindows()
