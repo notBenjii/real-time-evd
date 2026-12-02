@@ -154,7 +154,7 @@ pozwala nie liczyć klatek tuż przy granicach przedziałów. Syntetyczny film
 
 | co | polecenie |
 |---|---|
-| modele z GitHub Releases | `bash scripts/get_models.sh` (`--reports` = też wykresy treningów) |
+| modele z GitHub Releases (samo bierze najnowsze wydanie, pomija gdy już są) | `bash scripts/get_models.sh` (`--reports` = też wykresy treningów, `--force` = pobierz ponownie) |
 | nowe filmy z linków | wpisz w `videos/links.txt` → `python scripts/fetch_videos.py` |
 | oznaczanie po kolei | `python scripts/label_queue.py` (klawisze: spacja, `+`/`-` tempo, `m` podejrzane, `s`/`e` przedział, `n`/`h` cały film bez koguta, `q`) |
 | wszystkie filmy + KPI + arkusze alarmów | `bash scripts/check_quality.sh` (`--variant A/B/C`, `--only a,b`, `--max-frames N`) |
