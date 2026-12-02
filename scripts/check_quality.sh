@@ -12,13 +12,15 @@
 # Wynik: outputs/all_<czas>/ – kpi.txt, review_summary.txt, <film>/review.jpg
 set -euo pipefail
 cd "$(dirname "$0")/.."
+PY=".venv/bin/python"
+[ -x "$PY" ] || PY=".venv/Scripts/python.exe"   # Windows (Git Bash)
 START=$(date +%s)
 
 bash scripts/run_all.sh --no-video "$@"
 
 echo
 echo "== Arkusze alarmów (na filmach bez koguta każde zdarzenie = fałszywy alarm)"
-.venv/bin/python scripts/review_alarms.py latest 2>&1 | grep -v "objc"
+"$PY" scripts/review_alarms.py latest 2>&1 | grep -v "objc"
 
 OUT=$(ls -td outputs/all_* | head -1)
 echo

@@ -21,6 +21,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=".venv/bin/python"
+[ -x "$PY" ] || PY=".venv/Scripts/python.exe"   # Windows (Git Bash)
 
 VARIANT="B"; EXPLAIN="--explain"; NOVIDEO=""; DEVICE=""; ONLY=""; MAXF=""; DETERMINISTIC="--deterministic"
 while [ $# -gt 0 ]; do
