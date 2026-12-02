@@ -1,0 +1,11 @@
+{
+  "video": "pd_karetka.mp4",
+  "category": "positive",
+  "intervals": [
+    {
+      "start_s": 8.233,
+      "end_s": 10.6,
+      "first_flash_s": null
+    }
+  ]
+}
