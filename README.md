@@ -6,7 +6,55 @@ z kamery samochodowej. Intel Edge AI Challenge. Cała inferencja lokalnie przez 
 > README jest uzupełniane etapami (instalacja, dane, trening, eksport, uruchomienie, ewaluacja,
 > „Jak podpiąć część A”, „Jak dodać nową klasę”).
 
-## Instalacja (Mac, rozwój i trening)
+## Instalacja
+
+Wymagany **Python 3.12** (z nim działa `setup_laptop.sh`; na Windowsie sprawdzony też 3.14 – testy przechodzą).
+Dwa zestawy zależności:
+
+- `requirements-runtime.txt` – samo uruchamianie (pipeline, frontend, testy), bez torch/ultralytics;
+- `requirements-train.txt` – do tego trening i eksport modeli (torch, ultralytics).
+
+Skrypty `scripts/*.sh` są w bashu: na Linuksie i Macu działają od razu, na Windowsie przez
+**Git Bash** (instaluje się razem z Git for Windows). Same polecenia `python …` działają wszędzie.
+
+### Windows (PowerShell)
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1          # gdy blokuje: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+pip install -r requirements-runtime.txt     # albo requirements-train.txt (trening)
+python scripts/check_env.py                 # lista urządzeń OpenVINO: CPU / GPU / NPU
+```
+
+- Skrypty `.sh` uruchamiaj w Git Bash z katalogu repo, np. `bash scripts/get_models.sh`
+  (same wybierają `.venv/Scripts/python.exe`).
+- **GPU Intel**: sterownik grafiki Intel (Windows Update albo Intel Driver & Support Assistant).
+  **NPU** (Core Ultra): sterownik *Intel NPU Driver* ze strony Intela. Potem `check_env.py` pokazuje GPU/NPU.
+- PyCharm: interpreter `.venv\Scripts\python.exe`.
+
+### Linux (Ubuntu i inne)
+
+Laptop Intel do demo (Ubuntu) – jedno polecenie: Python 3.12 przez `uv`, zależności runtime,
+a na końcu wypisuje kroki sterowników GPU/NPU, modele i próbę generalną:
+
+```bash
+bash scripts/setup_laptop.sh
+```
+
+Ręcznie (dowolna dystrybucja z Pythonem 3.12):
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-runtime.txt     # albo requirements-train.txt (trening)
+python scripts/check_env.py
+```
+
+Sterowniki GPU/NPU (Ubuntu): `sudo apt-get install -y intel-opencl-icd libze-intel-gpu1 libze1`,
+`sudo usermod -aG render,video "$USER"` (wyloguj się); NPU – paczki `.deb` z
+https://github.com/intel/linux-npu-driver/releases. Szczegóły wypisuje `setup_laptop.sh`.
+
+### macOS (rozwój i trening)
 
 ```bash
 python3.12 -m venv .venv
@@ -14,14 +62,8 @@ source .venv/bin/activate
 pip install -r requirements-train.txt
 ```
 
-PyCharm: *Settings → Project → Python Interpreter → Add Interpreter → Add Local Interpreter →
-Virtualenv → Existing →* `.venv/bin/python`.
-
-## Instalacja (laptop Intel, Ubuntu, tylko uruchamianie)
-
-```bash
-bash scripts/setup_laptop.sh
-```
+OpenVINO na Macu liczy tylko na CPU. PyCharm (Linux/Mac): *Settings → Project → Python Interpreter →
+Add Interpreter → Add Local Interpreter → Virtualenv → Existing →* `.venv/bin/python`.
 
 ## Duże pliki (poza gitem)
 
@@ -36,11 +78,13 @@ Wytrenowane modele (wydanie `models-2026-12-01`): `lightbar_model` (kogut, mAP50
 `vehicle_model` (`siren_vehicle`, mAP50 0,81 – na razie bez negatywów, domyślnie dalej COCO).
 Nowa wersja modeli = nowe wydanie `models-<data>` (zip `models/` + raporty), nie commit do gita.
 
-## Pierwsze uruchomienie (Mac)
+## Pierwsze uruchomienie
+
+Po aktywacji `.venv` (Windows: `.venv\Scripts\Activate.ps1`, Linux/Mac: `source .venv/bin/activate`)
+polecenia są takie same na każdym systemie (skrypty `.sh` na Windowsie – w Git Bash):
 
 ```bash
-source .venv/bin/activate
-python -m src.train.export --weights yolo11n.pt          # tymczasowy detektor COCO -> models/
+bash scripts/get_models.sh                              # modele z GitHub Releases -> models/
 python scripts/make_synthetic_video.py                   # videos/synthetic.mp4 (kogut 2–5 s)
 python -m src.pipeline.run_video videos/synthetic.mp4    # wynik w outputs/<film>_<czas>/
 ```
@@ -85,6 +129,13 @@ przebiegi z `outputs/` bez ponownego liczenia. Przycisk **Otwórz podgląd na ż
 uruchamia tryb live w osobnym procesie.
 
 ## Ewaluacja KPI
+
+> **Porównania i strojenie tylko w trybie powtarzalnym** (`run_video.py --deterministic`; domyślnie
+> w `run_all.sh`, `check_quality.sh`, `tune_thresholds.py`, kroku KPI `demo_check.sh`). Bez niego
+> pełna klatka jest odbierana asynchronicznie „gdy gotowa”, więc ten sam film i config dają inne
+> zdarzenia przy innym obciążeniu komputera (np. dwa filmy liczone naraz) – zdarzenia na granicy progów
+> pojawiają się i znikają, a różnica między wariantami miesza się z szumem. Tryb asynchroniczny zostaje
+> do demo i pomiaru FPS.
 
 ```bash
 python scripts/label_intervals.py videos/film.mp4     # oznacz przedziały migania -> labels/film.json
@@ -270,7 +321,7 @@ src/
   fusion/                ← logika decyzji: klasyfikator cech, kaskada, dopasowanie, histereza
   inference/             ← sieci neuronowe YOLO przez OpenVINO
   pipeline/              ← film: dekodowanie, pętla po klatkach, rysowanie, podgląd, maska
-  data/, train/          ← przygotowanie danych i trening (tylko Mac)
+  data/, train/          ← przygotowanie danych i trening (wymaga requirements-train.txt)
   eval/kpi.py            ← wyniki: czas do alarmu, F1, fałszywe alarmy
 app/                     ← frontend w przeglądarce (Streamlit)
 scripts/                 ← narzędzia uruchamiane ręcznie (check_env, benchmark, audyt…)

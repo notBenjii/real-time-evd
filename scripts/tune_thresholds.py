@@ -57,7 +57,9 @@ def labeled_videos(paths: list[Path], labels_dir: Path) -> list[tuple[Path, Path
 def evaluate_combo(combo: dict[str, Any], videos: list[tuple[Path, Path]], config: dict, out: Path,
                    max_frames: int | None, run) -> dict[str, Any]:
     """Pipeline na każdym filmie z nadpisaniami `combo` -> KPI zbiorcze dla kombinacji."""
-    overrides = {**combo, "output.write_video": False, "output.debug_jsonl": False}
+    # Tryb powtarzalny: bez niego różnice między kombinacjami mieszają się z szumem zależnym od obciążenia
+    overrides = {**combo, "output.write_video": False, "output.debug_jsonl": False,
+                 "full_frame.async_inference": False, "deterministic": True}
     per_video = []
     for video, labels_path in videos:
         summary = run(video, config, overrides=overrides, output_dir=out / video.stem, max_frames=max_frames)
