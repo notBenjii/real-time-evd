@@ -8,7 +8,11 @@ from src.fusion.match import ClassRoles, confirmed_vehicles, find_vehicle, is_co
 from src.types import Box, VehicleDetection
 
 CFG = load_config()
-MATCH, ROLES = CFG["match"], ClassRoles(CFG["classes"])
+MATCH = CFG["match"]
+# Mechanizm testujemy z siren_vehicle w roli pojazdu – niezależnie od tego, czy config go teraz używa
+# (od 2026-12-01 classes.roles.vehicle = tylko COCO, więc potwierdzanie jest uśpione).
+ROLES = ClassRoles({**CFG["classes"], "roles": {**CFG["classes"]["roles"],
+                                                "vehicle": ["siren_vehicle", "car", "bus", "truck"]}})
 
 
 def det(name, conf, *box):
